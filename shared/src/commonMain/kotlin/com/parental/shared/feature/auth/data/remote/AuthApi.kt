@@ -10,6 +10,7 @@ import com.parental.shared.feature.auth.domain.model.User
 import io.ktor.client.*
 import io.ktor.client.request.*
 import io.ktor.http.*
+import kotlinx.serialization.Serializable
 
 class AuthApi(
     private val client: HttpClient,
@@ -56,3 +57,21 @@ class AuthApi(
         }
     }
 }
+
+/**
+ * T5 · `POST /auth/refresh` — rota la sesión con el refresh token persistido.
+ *
+ * SIN bearer: la ruta se llama justamente cuando el access venció, y el back no
+ * la exige (spec S4 del side back). `clearAuth = false` evita que la llamada
+ * herede el header de sesión vieja si algún plugin lo añadió.
+ */
+suspend fun authRefresh(client: HttpClient, refreshToken: String): ApiResult<AuthResponse> =
+    safeApiCall {
+        client.post("auth/refresh") {
+            contentType(ContentType.Application.Json)
+            setBody(RefreshRequest(refreshToken))
+        }
+    }
+
+@Serializable
+internal data class RefreshRequest(val refreshToken: String)

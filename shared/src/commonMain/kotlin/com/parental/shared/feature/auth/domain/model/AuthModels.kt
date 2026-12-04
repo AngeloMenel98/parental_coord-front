@@ -19,6 +19,12 @@ data class RegisterRequest(
 @Serializable
 data class AuthResponse(
     val access_token: String,
+    /**
+     * T5 · refresh rotativo (14d). Opcional: una respuesta vieja (backend
+     * pre-refresh-token) o un mock tests viejo no lo traen — `null` solo significa
+     * "esta respuesta no trae refresh", y la app sigue funcionando sin refresh.
+     */
+    val refresh_token: String? = null,
     val user: User,
 )
 

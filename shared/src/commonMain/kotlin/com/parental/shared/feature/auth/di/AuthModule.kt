@@ -11,7 +11,7 @@ import org.koin.dsl.module
 
 val authModule = module {
     single { AuthApi(get()) }
-    single<IAuthRepository> { AuthRepository(get()) }
+    single<IAuthRepository> { AuthRepository(get(), get()) }
     viewModelOf(::LoginViewModel)
     // S8 · CP3: la hoja de cambio obligatorio se monta con `koinViewModel` (sobre el
     // `ViewModelStoreOwner` de la sesión), así que entra por Koin; `dispatcher` conserva
