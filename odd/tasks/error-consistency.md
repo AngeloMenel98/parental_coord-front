@@ -12,6 +12,13 @@ Test runner: `./gradlew :shared:testDebugUnitTest`; compile gate
 `./gradlew :shared:compileDebugKotlinAndroid` (0 lines matching `e:`); final
 gate `./gradlew :androidApp:assembleDebug`.
 
+## Allowed edit surfaces
+
+shared/src/commonMain/kotlin/com/parental/shared/feature/activities/data/remote/**
+shared/src/commonMain/kotlin/com/parental/shared/feature/thirdparty/data/remote/**
+shared/src/commonTest/kotlin/com/parental/shared/feature/activities/data/remote/**
+shared/src/commonTest/kotlin/com/parental/shared/feature/thirdparty/data/remote/**
+
 ## Specs
 
 - S1 (user verbatim): "ok empeza por A, pero hace una branch nueva desde develop".
@@ -115,8 +122,9 @@ remaining manual sites rode through this task:
   `ApiResult.map` (new extension in `ApiResultExt.kt`: transforms the success,
   passes the error untouched with code/message/errorCode intact).
 - ExpensesApi: 12 sites (list/summary/get/patch/post/presign/confirm/convert/
-  delete/approve/reject/pay) + its `toApiError` duplicate removed; declared
-  `ApiErrorBody` import gone. Unit endpoints (confirm/convert/delete) now
+  delete/approve/reject/pay) + its `toApiError` duplicate removed.
+  ⚠ Correction (L6): the `ApiErrorBody` import line was left behind at this
+  commit and removed later as part of T3's final sweep. Unit endpoints (confirm/convert/delete) now
   `safeApiCall<Unit>` — pinned `ExpensesApiErrorPassthroughTest`: 200 with a
   JSON body still maps `Success(Unit)`, and error 403 body exposes
   message+`EXPENSE_NOT_YOURS` code.
