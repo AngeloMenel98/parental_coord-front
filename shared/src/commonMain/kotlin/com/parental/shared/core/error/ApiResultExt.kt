@@ -11,7 +11,13 @@ fun <T> ApiResult<T>.onSuccess(action: (T) -> Unit): ApiResult<T> {
 
 fun <T> ApiResult<T>.onFailure(action: (Throwable) -> Unit): ApiResult<T> {
     if (this is ApiResult.Error) {
-        action(RuntimeException("HTTP ${code}: $message"))
+        // code 0 = la petición ni llegó al servidor (timeout, conexión caída): no hay
+        // HTTP que anteponer y el prefijo es ruido técnico en la pantalla. Con status
+        // real (4xx/5xx) el prefijo conserva el dato para soporte y logs de usuario.
+        action(
+            if (code == 0) RuntimeException(message)
+            else RuntimeException("HTTP ${code}: $message"),
+        )
     }
     return this
 }
