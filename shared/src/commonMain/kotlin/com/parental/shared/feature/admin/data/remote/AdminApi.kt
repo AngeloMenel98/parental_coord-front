@@ -1,6 +1,7 @@
 package com.parental.shared.feature.admin.data.remote
 
 import com.parental.shared.core.error.ApiResult
+import com.parental.shared.core.network.safeApiCall
 import com.parental.shared.feature.admin.domain.model.AdminBond
 import com.parental.shared.feature.admin.domain.model.AdminBondHealth
 import com.parental.shared.feature.admin.domain.model.AdminBondActivities
@@ -10,7 +11,6 @@ import com.parental.shared.feature.admin.domain.model.AdminChild
 import com.parental.shared.feature.admin.domain.model.AdminReport
 import com.parental.shared.feature.admin.domain.model.AdminReportRequest
 import com.parental.shared.feature.admin.domain.model.AdminUser
-import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import kotlinx.serialization.Serializable
@@ -85,28 +85,20 @@ class AdminApi(
 ) {
     // ── Users ────────────────────────────────────────────────────────
 
-    suspend fun listUsers(): ApiResult<List<AdminUser>> {
-        return try {
-            val response = client.get("admin/users") {
+    suspend fun listUsers(): ApiResult<List<AdminUser>> =
+        safeApiCall {
+            client.get("admin/users") {
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     suspend fun createUser(
         email: String,
         password: String,
         firstName: String,
         lastName: String,
-    ): ApiResult<AdminUser> {
-        return try {
-            val response = client.post("admin/users") {
+    ): ApiResult<AdminUser> =
+        safeApiCall {
+            client.post("admin/users") {
                 contentType(ContentType.Application.Json)
                 setBody(
                     mapOf(
@@ -117,40 +109,24 @@ class AdminApi(
                     )
                 )
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     // ── Bonds ────────────────────────────────────────────────────────
 
-    suspend fun listBonds(): ApiResult<List<AdminBond>> {
-        return try {
-            val response = client.get("admin/bonds") {
+    suspend fun listBonds(): ApiResult<List<AdminBond>> =
+        safeApiCall {
+            client.get("admin/bonds") {
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     suspend fun createBond(
         title: String,
         agreementType: String,
         userIds: List<String>,
         children: List<CreateBondChildRequest>,
-    ): ApiResult<AdminBond> {
-        return try {
-            val response = client.post("admin/bonds") {
+    ): ApiResult<AdminBond> =
+        safeApiCall {
+            client.post("admin/bonds") {
                 contentType(ContentType.Application.Json)
                 setBody(
                     CreateBondRequest(
@@ -161,15 +137,7 @@ class AdminApi(
                     )
                 )
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     /** F1 · S1 — activa o desactiva una cuenta. Devuelve la fila que la lista muestra. */
     suspend fun setUserActive(
@@ -188,64 +156,37 @@ class AdminApi(
     private suspend inline fun <reified T> patch(
         url: String,
         body: JsonObject,
-    ): ApiResult<T> {
-        return try {
-            val response = client.patch(url) {
+    ): ApiResult<T> =
+        safeApiCall {
+            client.patch(url) {
                 contentType(ContentType.Application.Json)
                 setBody(body)
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     // ── Children ─────────────────────────────────────────────────────
 
-    suspend fun listBondChildren(bondId: String): ApiResult<List<AdminChild>> {
-        return try {
-            val response = client.get("admin/bonds/$bondId/children") {
+    suspend fun listBondChildren(bondId: String): ApiResult<List<AdminChild>> =
+        safeApiCall {
+            client.get("admin/bonds/$bondId/children") {
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     suspend fun addChildToBond(
         bondId: String,
         firstName: String,
         lastName: String,
         dateOfBirth: String? = null,
-    ): ApiResult<AdminChild> {
-        return try {
-            val body = mutableMapOf<String, Any>(
-                "firstName" to firstName,
-                "lastName" to lastName,
-            )
-            if (dateOfBirth != null) body["dateOfBirth"] = dateOfBirth
-
-            val response = client.post("admin/bonds/$bondId/children") {
+    ): ApiResult<AdminChild> =
+        safeApiCall {
+            client.post("admin/bonds/$bondId/children") {
                 contentType(ContentType.Application.Json)
-                setBody(body)
+                // DTO concreto, no `mutableMapOf<String, Any>`: mismo motivo que
+                // `CreateBondRequest` — un map sin tipar cae en el path polimórfico.
+                // `dateOfBirth` null no viaja: el JSON del cliente es explicitNulls=false.
+                setBody(CreateBondChildRequest(firstName, lastName, dateOfBirth))
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     /** F1 · S3 — edición parcial de un hijo; `clearDateOfBirth` manda `null`. */
     suspend fun updateChild(
@@ -255,24 +196,16 @@ class AdminApi(
         dateOfBirth: String? = null,
         clearDateOfBirth: Boolean = false,
     ): ApiResult<AdminChild> = patch(
-        adminChildPath( childId),
+        adminChildPath(childId),
         buildChildPatchBody(firstName, lastName, dateOfBirth, clearDateOfBirth),
     )
 
     /** F1 · S3 — 204 sin cuerpo. */
-    suspend fun deleteChild(childId: String): ApiResult<Unit> {
-        return try {
-            val response = client.delete(adminChildPath( childId)) {
-            }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(Unit)
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
+    suspend fun deleteChild(childId: String): ApiResult<Unit> =
+        when (val result = safeApiCall<Unit> { client.delete(adminChildPath(childId)) { } }) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> result
         }
-    }
 
     // ── F2 · Reportes ────────────────────────────────────────────────
 
@@ -281,21 +214,13 @@ class AdminApi(
         bondId: String,
         dateFrom: String,
         dateTo: String,
-    ): ApiResult<AdminBondReport> {
-        return try {
-            val response = client.get("admin/bonds/$bondId/report") {
+    ): ApiResult<AdminBondReport> =
+        safeApiCall {
+            client.get("admin/bonds/$bondId/report") {
                 parameter("dateFrom", dateFrom)
                 parameter("dateTo", dateTo)
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     /**
      * F7 · S21 — las actividades del período para el detalle del reporte.
@@ -308,61 +233,37 @@ class AdminApi(
         bondId: String,
         dateFrom: String,
         dateTo: String,
-    ): ApiResult<AdminBondActivities> {
-        return try {
-            val response = client.get("admin/bonds/$bondId/activities") {
+    ): ApiResult<AdminBondActivities> =
+        safeApiCall {
+            client.get("admin/bonds/$bondId/activities") {
                 header("Authorization", "Bearer $token")
                 parameter("dateFrom", dateFrom)
                 parameter("dateTo", dateTo)
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     /** S7 — encola el PDF; el backend responde 202 con la fila en `requested`. */
     suspend fun requestReportPdf(
         bondId: String,
         dateFrom: String,
         dateTo: String,
-    ): ApiResult<AdminReportRequest> {
-        return try {
-            val response = client.post("admin/bonds/$bondId/reports") {
+    ): ApiResult<AdminReportRequest> =
+        safeApiCall {
+            client.post("admin/bonds/$bondId/reports") {
                 contentType(ContentType.Application.Json)
                 setBody(buildJsonObject {
                     put("dateFrom", dateFrom)
                     put("dateTo", dateTo)
                 })
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     /** S7 — estado del PDF; `fileUrl` viene firmada sólo cuando está completado. */
-    suspend fun getReport(reportId: String): ApiResult<AdminReport> {
-        return try {
-            val response = client.get("admin/reports/$reportId") {
+    suspend fun getReport(reportId: String): ApiResult<AdminReport> =
+        safeApiCall {
+            client.get("admin/reports/$reportId") {
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     /**
      * F3 · una sola llamada para las tarjetas de la lista.
@@ -373,38 +274,22 @@ class AdminApi(
     suspend fun getBondsHealth(
         dateFrom: String,
         dateTo: String,
-    ): ApiResult<List<AdminBondHealth>> {
-        return try {
-            val response = client.get("admin/bonds/health") {
+    ): ApiResult<List<AdminBondHealth>> =
+        safeApiCall {
+            client.get("admin/bonds/health") {
                 parameter("dateFrom", dateFrom)
                 parameter("dateTo", dateTo)
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 
     /** F3 · serie de cumplimiento del detalle del vínculo. */
     suspend fun getBondTrend(
         bondId: String,
         months: Int = 6,
-    ): ApiResult<AdminBondTrend> {
-        return try {
-            val response = client.get("admin/bonds/$bondId/trend") {
+    ): ApiResult<AdminBondTrend> =
+        safeApiCall {
+            client.get("admin/bonds/$bondId/trend") {
                 parameter("months", months)
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 }

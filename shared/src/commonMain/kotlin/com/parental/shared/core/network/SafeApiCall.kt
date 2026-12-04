@@ -34,7 +34,7 @@ suspend inline fun <reified T> safeApiCall(request: () -> HttpResponse): ApiResu
         if (response.status.isSuccess()) {
             ApiResult.Success(response.body<T>())
         } else {
-            ApiResult.Error(response.status.value, response.errorMessage())
+            response.toApiError()
         }
     } catch (e: CancellationException) {
         throw e
@@ -51,27 +51,45 @@ suspend inline fun <reified T> safeApiCall(request: () -> HttpResponse): ApiResu
 }
 
 /**
- * Extrae el mensaje de error del body (formato NestJS: `message` puede ser
- * string o lista de strings de validación; si no, `error`). Si el body no es
- * JSON, usa la descripción del status HTTP.
+ * Único mapeo de una respuesta no-2xx a [ApiResult.Error]: un solo parseo del body
+ * (el canal de red no se puede re-leer), mensaje formato NestJS (`message` string
+ * o lista, fallback `error`, luego la descripción del status) y `code` del backend
+ * como `errorCode` estable (R8); `null` cuando el endpoint no lo manda.
  */
 @PublishedApi
-internal suspend fun HttpResponse.errorMessage(): String {
-    val json = try {
+internal suspend fun HttpResponse.toApiError(): ApiResult.Error {
+    val json = parseErrorBody()
+    val message = json.errorMessage()
+        ?: status.description.trim().ifEmpty { "HTTP ${status.value}" }
+    return ApiResult.Error(status.value, message, json.errorCode())
+}
+
+private suspend fun HttpResponse.parseErrorBody(): JsonObject? {
+    return try {
         ApiJson.parseToJsonElement(bodyAsText()) as? JsonObject
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         null
     }
-    val message = when (val raw = json?.get("message")) {
-        is JsonPrimitive -> raw.contentOrNull
-        is JsonArray -> raw.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-            .joinToString("\n")
-            .ifBlank { null }
-        else -> null
-    }
-    return message
-        ?: (json?.get("error") as? JsonPrimitive)?.contentOrNull
-        ?: status.description.trim().ifEmpty { "HTTP ${status.value}" }
 }
+
+private fun JsonObject?.errorMessage(): String? = when (val raw = this?.get("message")) {
+    is JsonPrimitive -> raw.contentOrNull
+    is JsonArray -> raw.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        .joinToString("\n")
+        .ifBlank { null }
+    else -> null
+} ?: (this?.get("error") as? JsonPrimitive)?.contentOrNull
+
+private fun JsonObject?.errorCode(): String? =
+    (this?.get("code") as? JsonPrimitive)?.contentOrNull
+
+/**
+ * Mensaje de error del body (formato NestJS): `message` puede ser string o lista
+ * de strings de validación; si no, `error`. Si el body no es JSON, la descripción
+ * del status HTTP. Reutiliza el parseo único de [toApiError]; llamar una sola vez
+ * por respuesta.
+ */
+@PublishedApi
+internal suspend fun HttpResponse.errorMessage(): String = toApiError().message
