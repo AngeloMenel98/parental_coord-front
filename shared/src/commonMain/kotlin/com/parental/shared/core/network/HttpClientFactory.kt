@@ -33,6 +33,7 @@ fun createHttpClient(
     isDebug: Boolean,
     tokenProvider: () -> String?,
     onUnauthorized: () -> Unit,
+    refreshTokenHandler: (suspend () -> Boolean)? = null,
 ): HttpClient = HttpClient(engine) {
     install(ContentNegotiation) {
         json(ApiJson)
@@ -54,6 +55,7 @@ fun createHttpClient(
     install(SessionAuth) {
         this.tokenProvider = tokenProvider
         this.onUnauthorized = onUnauthorized
+        this.onUnauthorizedRecoverable = { refreshTokenHandler?.let { handler -> kotlinx.coroutines.runBlocking { handler() } } ?: false }
     }
     defaultRequest {
         // Barra final obligatoria: "auth/login" debe resolver a <baseUrl>/auth/login.

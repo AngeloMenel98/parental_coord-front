@@ -163,3 +163,47 @@ remaining manual sites rode through this task:
   pinned by ViewModel tests — candidate for a small future cleanup).
 - Delivery shape: 5 work-unit commits on `feat/error-consistency` since
   develop; push/PR remains the user's call.
+
+### L8 — T5 (silent refresh) — living on feat/silent-refresh
+
+User: "hace el merge y luego implementalo ene frontend". Backend
+(parental_coord_back feat/refresh-token) merged to develop and pushed BEFORE
+this work (merge 2237a37). Front branch: feat/silent-refresh from
+develop@b396f45 (post PR #11).
+
+Backend contract actually consumed (all verified in that repo):
+- POST /auth/refresh {refreshToken} → 200 {access_token, refresh_token, user}
+  | 401 code=REFRESH_INVALID | 401 code=REFRESH_EXPIRED. No bearer required.
+- login/register/change-password responses now carry refresh_token (additive).
+
+Front implementation:
+- SessionAuth plugin rearchitected: 401 handling moved from onResponse (inspect-
+  only) to on(Send) — the Ktor-documented hook for "inspect a response and
+  initiate additional requests" (proceed(request) = retry). New config knob:
+  onUnauthorizedRecoverable: suspend () -> Boolean (refresh succeeded). Anti-loop
+  done at the retry site: a retry response that is ALSO 401 triggers
+  onUnauthorized() (terminal) directly — no second refresh attempt by design
+  (the backend rotated the used refresh; a second one cannot help).
+  Header re-rotation between attempts: remove Authorization, re-read the NEW
+  token from tokenProvider (NetworkModule's refresh handler persisted it before
+  returning true).
+- SessionManager: refreshToken + secure persistence (KEY_REFRESH_TOKEN),
+  cleared on setSession/clear, restored on restoreFromStorage (null = legacy
+  session without refresh: silent refresh unavailable for it, falls to old
+  logout — no regression).
+- HttpClientFactory: promise'd refreshTokenHandler param (suspend ()->Boolean?).
+- NetworkModule: dedicated bare refreshClient (no SessionAuth on itself, no
+  handler → cannot cascade); main client's handler: no stored refresh → false;
+  success → updateToken + updateRefreshToken (persist BEFORE retry) → true;
+  error → false.
+- AuthResponse: refresh_token optional (backwards compatible with mocks).
+- AuthRepository: login/register persist refresh_token when present;
+  changePassword REPLACES the stored refresh (backend revoked old family, S5);
+  AuthApi: authRefresh() top-level (no bearer, clearAuth n/a — bare client).
+- Tests: SilentRefreshTest (3): success-retry path (exact event order
+  req→refresh→req, no logout), failing-refresh→logout, retry-401→terminal
+  logout with exactly one refresh (realistic 2nd-call-fails model).
+- Gates: suite green, compile 0 e:, assembleDebug green.
+- Deliberately NOT done: proactive refresh-before-expiry scheduler (the app
+  refreshes on demand at the 401, which with 12h access TTL means at most one
+  extra roundtrip in the worst case); refresh-token device labels.

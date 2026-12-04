@@ -5,9 +5,11 @@ import com.parental.shared.feature.auth.data.remote.AuthApi
 import com.parental.shared.feature.auth.domain.model.AuthResponse
 import com.parental.shared.feature.auth.domain.model.User
 import com.parental.shared.feature.auth.domain.repository.IAuthRepository
+import com.parental.shared.feature.session.data.SessionManager
 
 class AuthRepository(
     private val authApi: AuthApi,
+    private val sessionManager: SessionManager,
 ) : IAuthRepository {
     private var cachedToken: String? = null
     private var cachedUser: User? = null
@@ -21,6 +23,7 @@ class AuthRepository(
             is ApiResult.Success -> {
                 cachedToken = result.data.access_token
                 cachedUser = result.data.user
+                result.data.refresh_token?.let { sessionManager.updateRefreshToken(it) }
                 Result.success(result.data)
             }
             is ApiResult.Error -> {
@@ -38,6 +41,7 @@ class AuthRepository(
         return when (val result = authApi.register(email, password, firstName, lastName)) {
             is ApiResult.Success -> {
                 cachedToken = result.data.access_token
+                result.data.refresh_token?.let { sessionManager.updateRefreshToken(it) }
                 Result.success(result.data)
             }
             is ApiResult.Error -> {
@@ -72,6 +76,9 @@ class AuthRepository(
             is ApiResult.Success -> {
                 cachedToken = result.data.access_token
                 cachedUser = result.data.user
+                // S5: el back revocó los refresh viejos; el que viaja en esta
+                // respuesta es el único válido — reemplazar, no acumular.
+                sessionManager.updateRefreshToken(result.data.refresh_token)
                 Result.success(result.data)
             }
             is ApiResult.Error -> Result.failure(Exception(result.message))
