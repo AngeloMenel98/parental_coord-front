@@ -45,8 +45,8 @@ gate `./gradlew :androidApp:assembleDebug`.
 
 | ID | Spec | Route | Status | Commit |
 |----|------|-------|--------|--------|
-| T1 | S3 | inline (test-first) | done | — |
-| T2 | S4 | inline (test-first) | pending | — |
+| T1 | S3 | inline (test-first) | done | b49e204 |
+| T2 | S4 | inline (test-first) | done | — |
 | T3 | S6 | inline | pending | — |
 | T4 | S5 | inline | pending | — |
 
@@ -84,3 +84,22 @@ call sites compile untouched.
   `CreateBondRequest` comment documents); `patch` helper now inline reified.
 - Gates: full `:shared:testDebugUnitTest` green; `compileDebugKotlinAndroid`
   0 `e:` lines; `:androidApp:assembleDebug` green.
+
+### L4 — T2 done (Home partial errors ride the central parser)
+
+Survey claim correction (evidence over report): Home's partial degradation
+ALREADY renders per section — `TodayCard` shows "No se pudo cargar la agenda
+de hoy" (`agenda == null`), metrics show "sin dato" for null counts,
+`ComplianceUnavailableCard` offers retry. The real S4 gap was transport: no
+manual parse sites for the parallel errors.
+
+- getCompliance → safeApiCall: NestJS message + `code` passthrough replace
+  `status.description` (`Error(400, "Bad Request")`-style gone).
+- getHomeSummary outer catch: rethrows CancellationException (was swallowed —
+  structured-concurrency break), logs via apiLogger, returns
+  NETWORK_ERROR_MESSAGE (kept compose-structure, not safeApiCall: the summary
+  composes results, there is no single HttpResponse to parse).
+- RED `HomeApiPartialErrorTest` (both failed), then GREEN; gates green.
+- Not fixed on purpose: `HomeUiState.complianceError` is a ViewModel-derived
+  field its tests pin, but no Screen reads it — the UI already has its own
+  ComplianceUnavailableCard. Flagged for T4 cleanup decision.
