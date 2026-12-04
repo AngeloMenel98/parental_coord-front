@@ -46,8 +46,8 @@ gate `./gradlew :androidApp:assembleDebug`.
 | ID | Spec | Route | Status | Commit |
 |----|------|-------|--------|--------|
 | T1 | S3 | inline (test-first) | done | b49e204 |
-| T2 | S4 | inline (test-first) | done | — |
-| T3 | S6 | inline | pending | — |
+| T2 | S4 | inline (test-first) | done | 4b392ea |
+| T3 | S6 | inline | done | ebad656 |
 | T4 | S5 | inline | pending | — |
 
 ## Log
@@ -103,3 +103,27 @@ manual parse sites for the parallel errors.
 - Not fixed on purpose: `HomeUiState.complianceError` is a ViewModel-derived
   field its tests pin, but no Screen reads it — the UI already has its own
   ComplianceUnavailableCard. Flagged for T4 cleanup decision.
+
+### L5 — T3 done (every remaining manual error site → safeApiCall)
+
+Beyond the planned S6 verification, the survey's error sites were wider: the
+remaining manual sites rode through this task:
+
+- NotificationsApi: 4 sites (`list`, `unreadCount`, `markRead`, `markAllRead`)
+  + its own private `NotificationApiErrorDto`-based errorMessage removed —
+  everything via safeApiCall; success DTO→domain conversion now rides
+  `ApiResult.map` (new extension in `ApiResultExt.kt`: transforms the success,
+  passes the error untouched with code/message/errorCode intact).
+- ExpensesApi: 12 sites (list/summary/get/patch/post/presign/confirm/convert/
+  delete/approve/reject/pay) + its `toApiError` duplicate removed; declared
+  `ApiErrorBody` import gone. Unit endpoints (confirm/convert/delete) now
+  `safeApiCall<Unit>` — pinned `ExpensesApiErrorPassthroughTest`: 200 with a
+  JSON body still maps `Success(Unit)`, and error 403 body exposes
+  message+`EXPENSE_NOT_YOURS` code.
+- Pin updated, intent preserved: `ExpensesScreenContractTest` asserted the raw
+  substring `"setBody(body)"`; the PATCH-body contract (hand-built JSON via
+  `toPatchBody()`, never the data class) is unchanged and the pin now asserts
+  `setBody(request.toPatchBody())`.
+- Routes count for redeploy: AdminApi (T1, 17), HomeApi (T2, 2), ExpensesApi
+  (12), NotificationsApi (4) — 35 call sites total now ride the single parser.
+- Gates: full suite green (783+), compile 0 `e:`, assembleDebug green.

@@ -209,8 +209,8 @@ class ExpensesScreenContractTest {
                 "en su DTO (`forbidNonWhitelisted`): la edición fallaría siempre.",
         )
         assertTrue(
-            "setBody(body)" in api,
-            "El cuerpo del PATCH es el JSON armado a mano, no la data class.",
+            "setBody(request.toPatchBody())" in api,
+            "El cuerpo del PATCH es el JSON armado a mano por `toPatchBody()`, no la data class.",
         )
     }
 
