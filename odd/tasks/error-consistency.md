@@ -54,8 +54,8 @@ shared/src/commonTest/kotlin/com/parental/shared/feature/thirdparty/data/remote/
 |----|------|-------|--------|--------|
 | T1 | S3 | inline (test-first) | done | b49e204 |
 | T2 | S4 | inline (test-first) | done | 4b392ea |
-| T3 | S6 | inline | done | ebad656 |
-| T4 | S5 | inline | pending | — |
+| T3 | S6 | delegated | done | ebad656 + e5cc7f6 |
+| T4 | S5 | inline | done | e5cc7f6 |
 
 ## Log
 
@@ -135,3 +135,31 @@ remaining manual sites rode through this task:
 - Routes count for redeploy: AdminApi (T1, 17), HomeApi (T2, 2), ExpensesApi
   (12), NotificationsApi (4) — 35 call sites total now ride the single parser.
 - Gates: full suite green (783+), compile 0 `e:`, assembleDebug green.
+
+### L6 — T3 completion (delegated worker, ActivitiesApi + ThirdPartiesApi)
+
+- Pre-edit grep found a third stale importer of ActivitiesApi's
+  `ApiErrorBody`: `ExpensesApi.kt:5` (import line only, no usage) — left
+  behind by L5. Parent removed the line itself (surfaces unchanged) and
+  corrected L5's "import gone" claim (see L5 correction note).
+- Worker converted ActivitiesApi (18 sites) and ThirdPartiesApi (5 sites),
+  deleting both private `ApiErrorBody`/`toApiError` copies; KDoc preserved
+  (3 wording spots named deleted mechanics — reworded, semantics kept).
+- TDD: 5 new MockEngine tests; 4 RED pre-edit (Activities single-shape test
+  passed pre-edit — kept as seam pin, not claimed RED). After: 790 tests /
+  0 failures; compile 0 `e:`; assembleDebug green; parent re-observed
+  suite+assemble and verified route strings byte-identical vs HEAD.
+- Behavior change (intended): `ThirdPartiesApi.getMyGrant` now parses error
+  bodies (was `status.description`-only, errorCode null).
+- Total: 77 call sites now ride the single parser; the only remaining manual
+  catch is HomeApi's composable outer catch (intentional, see L3/L4).
+
+### L7 — feature close (Plan A complete)
+
+- All tasks done, gates green on every slice. One mid-route correction
+  (stale ExpensesApi import) reported by the worker, fixed by parent.
+- NOT done on purpose: refresh-token contract (backend scope); unused
+  `HomeUiState.complianceError` field (UI renders its own card; field is
+  pinned by ViewModel tests — candidate for a small future cleanup).
+- Delivery shape: 5 work-unit commits on `feat/error-consistency` since
+  develop; push/PR remains the user's call.
