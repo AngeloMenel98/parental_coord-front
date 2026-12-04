@@ -2,6 +2,8 @@ package com.parental.shared.feature.home.data.remote
 
 import com.parental.shared.core.error.ApiResult
 import com.parental.shared.core.network.CategoriesApi
+import com.parental.shared.core.network.apiLogger
+import com.parental.shared.core.network.NETWORK_ERROR_MESSAGE
 import com.parental.shared.core.network.safeApiCall
 import com.parental.shared.platform.Platform
 import com.parental.shared.core.ui.components.CategoryInfo
@@ -30,6 +32,7 @@ import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.Serializable
+import kotlin.coroutines.cancellation.CancellationException
 
 @Serializable
 internal data class ApiErrorBody(
@@ -124,8 +127,13 @@ open class HomeApi(
                 }
                 is ApiResult.Error -> bondsResult
             }
+        } catch (e: CancellationException) {
+            // La cancelación es un contrato de la corrutina, no un error de red:
+            // se relanza (mismo pacto de safeApiCall).
+            throw e
         } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
+            apiLogger.e(e) { "Request failed" }
+            ApiResult.Error(0, NETWORK_ERROR_MESSAGE)
         }
     }
 
@@ -142,20 +150,12 @@ open class HomeApi(
             is ApiResult.Error -> emptyMap()
         }
 
-    open suspend fun getCompliance(bondId: String): ApiResult<ComplianceResponse> {
-        return try {
-            val response = complianceClient.get("activities/$bondId/compliance") {
+    open suspend fun getCompliance(bondId: String): ApiResult<ComplianceResponse> =
+        safeApiCall {
+            complianceClient.get("activities/$bondId/compliance") {
                 tokenProvider()?.let { header("Authorization", "Bearer $it") }
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
         }
-    }
 }
 
 /**

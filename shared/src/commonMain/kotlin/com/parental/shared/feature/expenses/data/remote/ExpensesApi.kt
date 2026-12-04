@@ -1,7 +1,7 @@
 package com.parental.shared.feature.expenses.data.remote
 
 import com.parental.shared.core.error.ApiResult
-import com.parental.shared.feature.activities.data.remote.ApiErrorBody
+import com.parental.shared.core.network.safeApiCall
 import com.parental.shared.feature.expenses.domain.model.CreateExpenseRequest
 import com.parental.shared.feature.expenses.domain.model.ExpenseActionResponse
 import com.parental.shared.feature.expenses.domain.model.ExpenseResponseDto
@@ -15,7 +15,6 @@ import com.parental.shared.feature.activities.domain.model.attachments.ConfirmAt
 import com.parental.shared.feature.activities.domain.model.attachments.PresignAttachmentReq
 import com.parental.shared.feature.activities.domain.model.attachments.PresignAttachmentRes
 import io.ktor.client.HttpClient
-import io.ktor.client.call.body
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -23,19 +22,12 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
-import io.ktor.http.isSuccess
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-private suspend fun HttpResponse.toApiError(): ApiResult.Error {
-    val body = runCatching { body<ApiErrorBody>() }.getOrNull()
-    val message = body?.let { it.message ?: it.error } ?: status.description
-    return ApiResult.Error(status.value, message, body?.code)
-}
 
 /**
  * El cuerpo del PATCH, CAMPO POR CAMPO.
@@ -96,9 +88,9 @@ open class ExpensesApi(
         categoryId: String? = null,
         from: String? = null,
         to: String? = null,
-    ): ApiResult<PaginatedExpensesDto> {
-        return try {
-            val response = client.get("$baseUrl/expenses/bond/$bondId") {
+    ): ApiResult<PaginatedExpensesDto> =
+        safeApiCall {
+            client.get("$baseUrl/expenses/bond/$bondId") {
                 header("Authorization", "Bearer $token")
                 parameter("limit", limit)
                 parameter("offset", offset)
@@ -107,15 +99,7 @@ open class ExpensesApi(
                 if (from != null) parameter("from", from)
                 if (to != null) parameter("to", to)
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "GET $baseUrl/expenses/bond/$bondId failed: ${e.message}")
         }
-    }
 
     /**
      * GET /expenses/bond/:bondId/summary — saldos y conteos desde el punto de vista
@@ -124,20 +108,12 @@ open class ExpensesApi(
     open suspend fun getSummary(
         token: String,
         bondId: String,
-    ): ApiResult<ExpenseSummaryDto> {
-        return try {
-            val response = client.get("$baseUrl/expenses/bond/$bondId/summary") {
+    ): ApiResult<ExpenseSummaryDto> =
+        safeApiCall {
+            client.get("$baseUrl/expenses/bond/$bondId/summary") {
                 header("Authorization", "Bearer $token")
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "GET $baseUrl/expenses/bond/$bondId/summary failed: ${e.message}")
         }
-    }
 
     /**
      * GET /expenses/:id — detalle de un gasto.
@@ -145,20 +121,12 @@ open class ExpensesApi(
     open suspend fun getExpense(
         token: String,
         id: String,
-    ): ApiResult<ExpenseResponseDto> {
-        return try {
-            val response = client.get("$baseUrl/expenses/$id") {
+    ): ApiResult<ExpenseResponseDto> =
+        safeApiCall {
+            client.get("$baseUrl/expenses/$id") {
                 header("Authorization", "Bearer $token")
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "GET $baseUrl/expenses/$id failed: ${e.message}")
         }
-    }
 
     /**
      * PATCH /expenses/:id — edición de campos permitidos.
@@ -167,23 +135,14 @@ open class ExpensesApi(
         token: String,
         id: String,
         request: ExpenseUpdateRequest,
-    ): ApiResult<ExpenseResponseDto> {
-        return try {
-            val body = request.toPatchBody()
-            val response = client.patch("$baseUrl/expenses/$id") {
+    ): ApiResult<ExpenseResponseDto> =
+        safeApiCall {
+            client.patch("$baseUrl/expenses/$id") {
                 header("Authorization", "Bearer $token")
                 contentType(ContentType.Application.Json)
-                setBody(body)
+                setBody(request.toPatchBody())
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "PATCH $baseUrl/expenses/$id failed: ${e.message}")
         }
-    }
 
     /**
      * POST /expenses/{bondId} — alta de un gasto (S6/T27).
@@ -192,77 +151,56 @@ open class ExpensesApi(
         token: String,
         bondId: String,
         request: CreateExpenseRequest,
-    ): ApiResult<ExpenseResponseDto> {
-        return try {
-            val body = request.toCreateBody()
-            val response = client.post("$baseUrl/expenses/$bondId") {
+    ): ApiResult<ExpenseResponseDto> =
+        safeApiCall {
+            client.post("$baseUrl/expenses/$bondId") {
                 header("Authorization", "Bearer $token")
                 contentType(ContentType.Application.Json)
-                setBody(body)
+                setBody(request.toCreateBody())
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "POST $baseUrl/expenses/$bondId failed: ${e.message}")
         }
-    }
 
     /** POST /expenses/:id/attachments/presign — URL temporal para el archivo del gasto. */
     open suspend fun presignExpenseAttachment(
         token: String,
         expenseId: String,
         request: PresignAttachmentReq,
-    ): ApiResult<PresignAttachmentRes> {
-        return try {
-            val response = client.post("$baseUrl/expenses/$expenseId/attachments/presign") {
+    ): ApiResult<PresignAttachmentRes> =
+        safeApiCall {
+            client.post("$baseUrl/expenses/$expenseId/attachments/presign") {
                 header("Authorization", "Bearer $token")
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }
-            if (response.status.isSuccess()) ApiResult.Success(response.body()) else response.toApiError()
-        } catch (e: Exception) {
-            ApiResult.Error(0, "POST $baseUrl/expenses/$expenseId/attachments/presign failed: ${e.message}")
         }
-    }
 
     /** POST /expenses/:id/attachments/confirm — registra el objeto ya subido. */
     open suspend fun confirmExpenseAttachment(
         token: String,
         expenseId: String,
         request: ConfirmAttachmentReq,
-    ): ApiResult<Unit> {
-        return try {
-            val response = client.post("$baseUrl/expenses/$expenseId/attachments/confirm") {
+    ): ApiResult<Unit> =
+        safeApiCall<Unit> {
+            client.post("$baseUrl/expenses/$expenseId/attachments/confirm") {
                 header("Authorization", "Bearer $token")
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }
-            if (response.status.isSuccess()) ApiResult.Success(Unit) else response.toApiError()
-        } catch (e: Exception) {
-            ApiResult.Error(0, "POST $baseUrl/expenses/$expenseId/attachments/confirm failed: ${e.message}")
         }
-    }
 
     /** POST /expenses/:id/attachments/convert — vincula el objeto ya asociado a la actividad. */
     open suspend fun convertExpenseAttachment(
         token: String,
         expenseId: String,
         request: ConvertExpenseAttachmentReq,
-    ): ApiResult<Unit> {
-        return try {
-            val response = client.post("$baseUrl/expenses/$expenseId/attachments/convert") {
+    ): ApiResult<Unit> =
+        safeApiCall<Unit> {
+            client.post("$baseUrl/expenses/$expenseId/attachments/convert") {
                 header("Authorization", "Bearer $token")
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }
-            if (response.status.isSuccess()) ApiResult.Success(Unit) else response.toApiError()
-        } catch (e: Exception) {
-            ApiResult.Error(0, "POST $baseUrl/expenses/$expenseId/attachments/convert failed: ${e.message}")
         }
-    }
 
     /**
      * DELETE /expenses/:id — cancelar/borrar un gasto.
@@ -270,20 +208,12 @@ open class ExpensesApi(
     open suspend fun deleteExpense(
         token: String,
         id: String,
-    ): ApiResult<Unit> {
-        return try {
-            val response = client.delete("$baseUrl/expenses/$id") {
+    ): ApiResult<Unit> =
+        safeApiCall<Unit> {
+            client.delete("$baseUrl/expenses/$id") {
                 header("Authorization", "Bearer $token")
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(Unit)
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "DELETE $baseUrl/expenses/$id failed: ${e.message}")
         }
-    }
 
     /**
      * POST /expenses/:id/approve.
@@ -291,20 +221,12 @@ open class ExpensesApi(
     open suspend fun approveExpense(
         token: String,
         id: String,
-    ): ApiResult<ExpenseActionResponse> {
-        return try {
-            val response = client.post("$baseUrl/expenses/$id/approve") {
+    ): ApiResult<ExpenseActionResponse> =
+        safeApiCall {
+            client.post("$baseUrl/expenses/$id/approve") {
                 header("Authorization", "Bearer $token")
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "POST $baseUrl/expenses/$id/approve failed: ${e.message}")
         }
-    }
 
     /**
      * POST /expenses/:id/reject con motivo opcional.
@@ -313,22 +235,14 @@ open class ExpensesApi(
         token: String,
         id: String,
         reason: String? = null,
-    ): ApiResult<ExpenseActionResponse> {
-        return try {
-            val response = client.post("$baseUrl/expenses/$id/reject") {
+    ): ApiResult<ExpenseActionResponse> =
+        safeApiCall {
+            client.post("$baseUrl/expenses/$id/reject") {
                 header("Authorization", "Bearer $token")
                 contentType(ContentType.Application.Json)
                 if (reason != null) setBody(RejectExpenseRequest(reason))
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "POST $baseUrl/expenses/$id/reject failed: ${e.message}")
         }
-    }
 
     /**
      * POST /expenses/:id/pay.
@@ -336,20 +250,12 @@ open class ExpensesApi(
     open suspend fun payExpense(
         token: String,
         id: String,
-    ): ApiResult<ExpenseActionResponse> {
-        return try {
-            val response = client.post("$baseUrl/expenses/$id/pay") {
+    ): ApiResult<ExpenseActionResponse> =
+        safeApiCall {
+            client.post("$baseUrl/expenses/$id/pay") {
                 header("Authorization", "Bearer $token")
             }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "POST $baseUrl/expenses/$id/pay failed: ${e.message}")
         }
-    }
 
     companion object {
         const val DEFAULT_PAGE_SIZE = 20

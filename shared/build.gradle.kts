@@ -89,6 +89,9 @@ kotlin {
             dependencies {
                 implementation(kotlin("test"))
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.0")
+                // MockEngine: determina el cuerpo/status HTTP sin red, para los tests que
+                // verifican cómo una API mapea la respuesta del backend a `ApiResult.Error`.
+                implementation("io.ktor:ktor-client-mock:2.3.12")
             }
         }
 

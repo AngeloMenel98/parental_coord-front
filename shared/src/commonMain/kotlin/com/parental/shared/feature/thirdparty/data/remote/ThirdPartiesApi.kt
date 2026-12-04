@@ -1,33 +1,17 @@
 package com.parental.shared.feature.thirdparty.data.remote
 
 import com.parental.shared.core.error.ApiResult
-import com.parental.shared.feature.activities.data.remote.ApiErrorBody
+import com.parental.shared.core.network.safeApiCall
 import com.parental.shared.feature.thirdparty.domain.model.CreateThirdPartyAccessRequest
 import com.parental.shared.feature.thirdparty.domain.model.ThirdPartyAccess
 import com.parental.shared.feature.thirdparty.domain.model.ThirdPartyGrant
 import com.parental.shared.feature.thirdparty.domain.model.UpdateThirdPartyAccessRequest
 import io.ktor.client.*
-import io.ktor.client.call.*
 import io.ktor.client.request.*
-import io.ktor.client.statement.HttpResponse
 import io.ktor.http.*
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-
-/**
- * Traduce una respuesta fallida a [ApiResult.Error] preservando el código estable del back.
- *
- * Mismo criterio que `ActivitiesApi` y `ExpensesApi`: el mensaje del servidor es el que ve
- * la persona. Acá no es un detalle de estilo — el motivo por el que un alta no se pudo
- * completar (mail que no salió, conflicto de acceso, fecha inválida) sólo se puede
- * explicar bien con el texto del servidor.
- */
-private suspend fun HttpResponse.toApiError(): ApiResult.Error {
-    val body = runCatching { body<ApiErrorBody>() }.getOrNull()
-    val message = body?.let { it.message ?: it.error } ?: status.description
-    return ApiResult.Error(status.value, message, body?.code)
-}
 
 /**
  * El cuerpo del alta, CAMPO POR CAMPO.
@@ -94,18 +78,9 @@ open class ThirdPartiesApi(
      * Un error NO es fatal para la pantalla: la tarjeta de permiso desaparece y la lista
      * de tareas se sigue pintando (ver `ThirdPartyViewModel.load`).
      */
-    open suspend fun getMyGrant(token: String): ApiResult<ThirdPartyGrant> {
-        return try {
-            val response = client.get("$baseUrl/third-parties/me") {
-                header("Authorization", "Bearer $token")
-            }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                ApiResult.Error(response.status.value, response.status.description)
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, e.message ?: "Network error")
+    open suspend fun getMyGrant(token: String): ApiResult<ThirdPartyGrant> = safeApiCall {
+        client.get("$baseUrl/third-parties/me") {
+            header("Authorization", "Bearer $token")
         }
     }
 
@@ -120,18 +95,9 @@ open class ThirdPartiesApi(
     open suspend fun listForBond(
         token: String,
         bondId: String,
-    ): ApiResult<List<ThirdPartyAccess>> {
-        return try {
-            val response = client.get("$baseUrl/bonds/$bondId/third-parties") {
-                header("Authorization", "Bearer $token")
-            }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "GET $baseUrl/bonds/$bondId/third-parties failed: ${e.message}")
+    ): ApiResult<List<ThirdPartyAccess>> = safeApiCall {
+        client.get("$baseUrl/bonds/$bondId/third-parties") {
+            header("Authorization", "Bearer $token")
         }
     }
 
@@ -147,20 +113,11 @@ open class ThirdPartiesApi(
         token: String,
         bondId: String,
         request: CreateThirdPartyAccessRequest,
-    ): ApiResult<ThirdPartyAccess> {
-        return try {
-            val response = client.post("$baseUrl/bonds/$bondId/third-parties") {
-                header("Authorization", "Bearer $token")
-                contentType(ContentType.Application.Json)
-                setBody(request.toCreateBody())
-            }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "POST $baseUrl/bonds/$bondId/third-parties failed: ${e.message}")
+    ): ApiResult<ThirdPartyAccess> = safeApiCall {
+        client.post("$baseUrl/bonds/$bondId/third-parties") {
+            header("Authorization", "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(request.toCreateBody())
         }
     }
 
@@ -175,20 +132,11 @@ open class ThirdPartiesApi(
         token: String,
         id: String,
         request: UpdateThirdPartyAccessRequest,
-    ): ApiResult<ThirdPartyAccess> {
-        return try {
-            val response = client.patch("$baseUrl/third-parties/$id") {
-                header("Authorization", "Bearer $token")
-                contentType(ContentType.Application.Json)
-                setBody(request.toPatchBody())
-            }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "PATCH $baseUrl/third-parties/$id failed: ${e.message}")
+    ): ApiResult<ThirdPartyAccess> = safeApiCall {
+        client.patch("$baseUrl/third-parties/$id") {
+            header("Authorization", "Bearer $token")
+            contentType(ContentType.Application.Json)
+            setBody(request.toPatchBody())
         }
     }
 
@@ -202,18 +150,9 @@ open class ThirdPartiesApi(
     open suspend fun revoke(
         token: String,
         id: String,
-    ): ApiResult<ThirdPartyAccess> {
-        return try {
-            val response = client.delete("$baseUrl/third-parties/$id") {
-                header("Authorization", "Bearer $token")
-            }
-            if (response.status.isSuccess()) {
-                ApiResult.Success(response.body())
-            } else {
-                response.toApiError()
-            }
-        } catch (e: Exception) {
-            ApiResult.Error(0, "DELETE $baseUrl/third-parties/$id failed: ${e.message}")
+    ): ApiResult<ThirdPartyAccess> = safeApiCall {
+        client.delete("$baseUrl/third-parties/$id") {
+            header("Authorization", "Bearer $token")
         }
     }
 }
