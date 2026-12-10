@@ -48,9 +48,13 @@ T1, S1, inline/worker — DONE (mxhj9j90-2-t3me). BackPressHandler expect/actual
     decision `adminWizardBackPopsStep` with the ‹ button), report-activities
     overlay and PdfPreview. Commit: `fix(admin): system back returns from
     overlays instead of exiting`.
-T2, S2, inline — Skeleton for Admin UsersTab/BondsList while loading + move
-    ErrorBanner surfacing to consumeSnackbar. Commit:
-    `fix(admin): skeletons while loading, snackbar error surfacing`.
+T2, S2, inline/worker — DONE (mxhjfti9-3-elrj). ContentListSkeleton on
+    UsersTab/BondsTab first load (EmptyHint only after load), SummaryStrip
+    hidden during first bonds load, BondHealthCard skeleton bars while health
+    loads, inline ErrorBanner replaced by shared SnackbarHostState/consumeSnackbar
+    (snackbarMessage queued in AdminUiState; wizard/dialog inline surfaces
+    preserved), Switch semantics labels added. Commit: `fix(admin): skeletons
+    while loading, snackbar error surfacing`.
 T3, S3, inline — Retain VMs/state across bottom-tab switches (session-level VMs
     or saveable scroll/filter). Commit:
     `refactor(nav): retain tab view models and scroll state across switches`.
@@ -74,3 +78,8 @@ L4. T1 evidence: worker RED (unresolved adminWizardBackPopsStep → BUILD FAILED
     review only (no native toolchain on Linux). Risk: item 1 (iOS no-op
     unverified by native compilation; back interception is
     instrumentation-only).
+L5. T2 evidence: worker RED (unresolved snackbarMessage/consumeSnackbar → BUILD
+    FAILED) then GREEN (4 new tests); parent reran focused command exit 0. Forced
+    rerun totals 802 tests / 0 failures / 88 suites; assembleDebug exit 0.
+    Deferred (cheapness gate): BondHealthStrip detail header, StatusChip copy
+    nuance. Risk: item 1 (composition rendering is instrumentation-only).

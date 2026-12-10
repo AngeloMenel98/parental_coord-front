@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -22,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.parental.shared.core.ui.components.AppTopBar
 import com.parental.shared.core.ui.components.BackPressHandler
+import com.parental.shared.core.ui.components.ContentListSkeleton
+import com.parental.shared.core.ui.components.SkeletonBar
 import com.parental.shared.core.ui.theme.Spacing
 import com.parental.shared.core.ui.theme.StatusTokens
 import com.parental.shared.feature.admin.domain.model.AdminBond
@@ -59,6 +63,7 @@ fun AdminScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val uriHandler = LocalUriHandler.current
+    val snackbarHostState = remember { SnackbarHostState() }
 
     if (state.showBondWizard) {
         BondWizardScreen(state = state, viewModel = viewModel)
@@ -106,6 +111,12 @@ fun AdminScreen(
             // vínculo ni endpoint de notificaciones, así que sería un control sin destino.
             AppTopBar(title = "Admin", onLogout = onLogout)
         },
+        snackbarHost = {
+            // T2 · S2 — el host del snackbar, igual que Expenses/Notifications/Activities:
+            // los mensajes del backend entran por la cola (`snackbarMessage`) y se
+            // desocupan con `consumeSnackbar()`, en lugar del banner inline con "Descartar".
+            SnackbarHost(snackbarHostState)
+        },
         floatingActionButton = {
             // El alta de vínculo sólo existe en la lista: en el detalle o en el reporte
             // sería un botón fuera de contexto.
@@ -120,6 +131,12 @@ fun AdminScreen(
             }
         },
     ) { padding ->
+        LaunchedEffect(state.snackbarMessage) {
+            val message = state.snackbarMessage ?: return@LaunchedEffect
+            snackbarHostState.showSnackbar(message)
+            viewModel.consumeSnackbar()
+        }
+
         Column(modifier = Modifier.padding(padding)) {
             TabRow(selectedTabIndex = state.selectedTab) {
                 Tab(
@@ -142,8 +159,6 @@ fun AdminScreen(
                 )
             }
 
-            ErrorBanner(state = state, onDismiss = { viewModel.clearError() })
-
             when (state.selectedTab) {
                 USERS_TAB -> UsersTab(state, viewModel)
                 BONDS_TAB -> if (state.openBondId != null) {
@@ -159,29 +174,6 @@ fun AdminScreen(
     ChildActionDialogs(state, viewModel)
     AddChildDialog(state, viewModel)
     NewProgenitorDialog(state, viewModel)
-}
-
-@Composable
-private fun ErrorBanner(state: AdminUiState, onDismiss: () -> Unit) {
-    state.error?.let { error ->
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(Spacing.sm),
-            color = MaterialTheme.colorScheme.errorContainer,
-            shape = MaterialTheme.shapes.small,
-        ) {
-            Row(
-                modifier = Modifier.padding(Spacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = error,
-                    modifier = Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-                TextButton(onClick = onDismiss) { Text("Descartar") }
-            }
-        }
-    }
 }
 
 // ── Usuarios ────────────────────────────────────────────────────────
@@ -229,8 +221,20 @@ private fun UsersTab(state: AdminUiState, viewModel: AdminViewModel) {
             )
         }
 
-        if (visible.isEmpty()) {
-            item {
+        when {
+            // T2 · S2 — skeleton mientras carga la primera página; el hint de "no hay"
+            // aparece sólo con la carga terminada y la lista vacía. (Admin no pagina:
+            // no hay estado de "cargar más" que distinguir.)
+            state.isLoading && state.users.isEmpty() -> item(key = "users-skeleton") {
+                ContentListSkeleton(
+                    contentDescription = "Cargando usuarios",
+                    itemCount = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                    outerPadding = PaddingValues(0.dp),
+                )
+            }
+
+            visible.isEmpty() -> item {
                 EmptyHint(
                     if (state.users.isEmpty()) {
                         "Todavía no hay usuarios. Creá el primero con el botón de arriba."
@@ -326,6 +330,11 @@ private fun UserCard(
                 checked = user.isActive,
                 onCheckedChange = { onToggleActive() },
                 enabled = !isBusy,
+                modifier = Modifier.semantics {
+                    // T2 · S4 — el switch solo no dice qué activa ni a quién.
+                    contentDescription = "Activar o desactivar la cuenta de " +
+                        (user.firstName ?: user.email)
+                },
             )
         }
     }
@@ -347,12 +356,16 @@ private fun BondsList(state: AdminUiState, viewModel: AdminViewModel) {
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
         contentPadding = PaddingValues(vertical = Spacing.lg),
     ) {
-        item {
-            SummaryStrip(
-                users = state.users.size,
-                bonds = state.bonds.size,
-                active = state.bonds.count { it.isActive },
-            )
+        // T2 · S2 — con la primera carga en vuelo la tira marcaría 0/0/0, que es otro
+        // dato falso parecido al hint: se esconde hasta que la lista aterriza.
+        if (!(state.isLoadingBonds && state.bonds.isEmpty())) {
+            item {
+                SummaryStrip(
+                    users = state.users.size,
+                    bonds = state.bonds.size,
+                    active = state.bonds.count { it.isActive },
+                )
+            }
         }
 
         item {
@@ -365,7 +378,18 @@ private fun BondsList(state: AdminUiState, viewModel: AdminViewModel) {
             )
         }
 
-        if (visible.isEmpty()) {
+        if (state.isLoadingBonds && state.bonds.isEmpty()) {
+            item(key = "bonds-skeleton") {
+                // T2 · S2 — skeleton mientras carga la lista; el hint sólo con la
+                // carga terminada y vacía.
+                ContentListSkeleton(
+                    contentDescription = "Cargando vínculos",
+                    itemCount = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                    outerPadding = PaddingValues(0.dp),
+                )
+            }
+        } else if (visible.isEmpty()) {
             item {
                 EmptyHint(
                     if (state.bonds.isEmpty()) {
@@ -381,6 +405,7 @@ private fun BondsList(state: AdminUiState, viewModel: AdminViewModel) {
             BondHealthCard(
                 bond = bond,
                 health = state.healthByBond[bond.id],
+                isLoadingHealth = state.isLoadingHealth,
                 onClick = { viewModel.openBond(bond.id) },
             )
         }
@@ -444,6 +469,7 @@ private fun StripCell(value: String, label: String, modifier: Modifier = Modifie
 private fun BondHealthCard(
     bond: AdminBond,
     health: com.parental.shared.feature.admin.domain.model.AdminBondHealth?,
+    isLoadingHealth: Boolean,
     onClick: () -> Unit,
 ) {
     val darkTheme = isSystemInDarkTheme()
@@ -493,15 +519,18 @@ private fun BondHealthCard(
 
             Row(modifier = Modifier.fillMaxWidth()) {
                 HealthMetric("Hijos", (health?.childrenCount ?: bond.childrenCount).toString(), Modifier.weight(1f))
+                // T2 · S2 — mientras la salud vuela, el sistema de skeleton en vez de "—".
                 HealthMetric(
                     "Cumplido",
                     if (health == null) "—" else adminFormatPercent(health.completionRate),
                     Modifier.weight(1f),
+                    isValueLoading = health == null && isLoadingHealth,
                 )
                 HealthMetric(
                     "Pagado",
                     if (health == null) "—" else adminFormatPercent(health.paidAmountPercentage),
                     Modifier.weight(1f),
+                    isValueLoading = health == null && isLoadingHealth,
                 )
             }
 
@@ -526,13 +555,23 @@ private fun BondHealthCard(
 }
 
 @Composable
-private fun HealthMetric(label: String, value: String, modifier: Modifier = Modifier) {
+private fun HealthMetric(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    isValueLoading: Boolean = false,
+) {
     Column(modifier = modifier) {
-        Text(
-            text = value,
-            style = MaterialTheme.typography.labelLarge,
-            fontFamily = FontFamily.Monospace,
-        )
+        if (isValueLoading) {
+            // T2 · S2 — barra del sistema de skeleton (DesignSystemStates), no "—".
+            SkeletonBar(widthFraction = 0.9f, height = Spacing.md)
+        } else {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -707,6 +746,10 @@ private fun BondDetail(
                         checked = bond.isActive,
                         onCheckedChange = { viewModel.toggleBondActive(bond) },
                         enabled = bond.id !in state.bondsInFlight,
+                        modifier = Modifier.semantics {
+                            // T2 · S4 — el switch solo no dice qué activa.
+                            contentDescription = "Activar o desactivar el vínculo ${bond.title}"
+                        },
                     )
                 }
 
