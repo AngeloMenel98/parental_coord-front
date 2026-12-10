@@ -55,8 +55,14 @@ T2, S2, inline/worker — DONE (mxhjfti9-3-elrj). ContentListSkeleton on
     (snackbarMessage queued in AdminUiState; wizard/dialog inline surfaces
     preserved), Switch semantics labels added. Commit: `fix(admin): skeletons
     while loading, snackbar error surfacing`.
-T3, S3, inline — Retain VMs/state across bottom-tab switches (session-level VMs
-    or saveable scroll/filter). Commit:
+T3, S3, inline/worker — DONE (mxhjw37r-4-bdzs). RetainedTabViewModels session
+    holder in App.kt (lazy acquire, identity-switch destroy, destroyAll), keyed
+    on (bondId, currentUserId), deliberately NOT token (silent refresh rotates
+    it); tab screens wrapped in SaveableStateProvider; swipe-open ids converted
+    to rememberSaveable; realtimeManager rekeyed token→httpClient (tokenProvider
+    re-reads session per handshake). Refresh: activities/expenses fresh via
+    retained realtime collectors, no forced refetch; thirdparty keeps re-entry
+    refetch (no realtime feed); notifications overlay untouched. Commit:
     `refactor(nav): retain tab view models and scroll state across switches`.
 T4, S4, inline — PullToRefreshBox on Home and Activities. Commit:
     `feat(home): pull-to-refresh on Home and Activities`.
@@ -83,3 +89,10 @@ L5. T2 evidence: worker RED (unresolved snackbarMessage/consumeSnackbar → BUIL
     rerun totals 802 tests / 0 failures / 88 suites; assembleDebug exit 0.
     Deferred (cheapness gate): BondHealthStrip detail header, StatusChip copy
     nuance. Risk: item 1 (composition rendering is instrumentation-only).
+L6. T3 evidence: worker RED (unresolved RetainedTabViewModels) then GREEN (7
+    tests); parent reran focused command exit 0. Forced rerun totals 809 tests /
+    0 failures / 89 suites; assembleDebug exit 0. No existing test asserted the
+    old destroy-on-dispose contract, so no test was rewritten. Risks: composition
+    restore verified by build+review only; realtimeManager key change deliberate,
+    re-confirm under T5 review; unreadBadge/unreadPoller still remember(token)
+    (pre-existing, follow-up outside S3).

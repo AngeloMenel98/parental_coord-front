@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -208,7 +209,9 @@ private fun ExpensesContent(
         })
     }
     // Sólo una fila deslizada a la vez: abrir una cierra la anterior.
-    var openExpenseId by remember { mutableStateOf<String?>(null) }
+    // S3 · saveable: el riel abierto sobrevive al cambio de tab (el provider
+    // de App.kt lo guarda y lo restaura al volver).
+    var openExpenseId by rememberSaveable { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
