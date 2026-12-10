@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.parental.shared.core.ui.components.BackPressHandler
 import com.parental.shared.core.ui.theme.Spacing
 import com.parental.shared.feature.admin.domain.model.AdminUser
 
@@ -41,9 +42,25 @@ private const val STEP_NAME = 0
 private const val STEP_MEMBERS = 1
 private const val STEP_CHILDREN = 2
 
+/**
+ * S1 · decisión de back del wizard, única para el gesto del sistema y el botón «‹»:
+ * en el paso 1 (nombre) el back cierra el wizard; en los demás retrocede un paso.
+ */
+internal fun adminWizardBackPopsStep(step: Int): Boolean = step > STEP_NAME
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BondWizardScreen(state: AdminUiState, viewModel: AdminViewModel) {
+    // S1 · back del sistema: misma decisión que el botón «‹» (abajo), para que no
+    // salga de la app sino del wizard.
+    BackPressHandler {
+        if (adminWizardBackPopsStep(state.bondWizardStep)) {
+            viewModel.previousBondWizardStep()
+        } else {
+            viewModel.closeBondWizard()
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -57,10 +74,10 @@ fun BondWizardScreen(state: AdminUiState, viewModel: AdminViewModel) {
                 navigationIcon = {
                     TextButton(
                         onClick = {
-                            if (state.bondWizardStep == STEP_NAME) {
-                                viewModel.closeBondWizard()
-                            } else {
+                            if (adminWizardBackPopsStep(state.bondWizardStep)) {
                                 viewModel.previousBondWizardStep()
+                            } else {
+                                viewModel.closeBondWizard()
                             }
                         },
                     ) {

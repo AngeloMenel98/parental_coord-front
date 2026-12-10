@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.parental.shared.core.ui.components.AppTopBar
+import com.parental.shared.core.ui.components.BackPressHandler
 import com.parental.shared.core.ui.theme.Spacing
 import com.parental.shared.core.ui.theme.StatusTokens
 import com.parental.shared.feature.admin.domain.model.AdminBond
@@ -74,6 +75,9 @@ fun AdminScreen(
     }
 
     if (state.showReportActivities) {
+        // S1 · back del sistema: vuelve al reporte, no fuera de la app.
+        BackPressHandler { viewModel.closeReportActivities() }
+
         // El overlay es un early return ANTES del Scaffold de abajo: sin Scaffold no hay
         // fondo `surface` (en dark mode se ve el fondo claro de la ventana y "pasa a light")
         // ni barra superior. El Scaffold repone ambos; el back «‹ Reporte» vive en el
@@ -1371,6 +1375,9 @@ private fun PdfPreviewScreen(
     uriHandler: androidx.compose.ui.platform.UriHandler,
 ) {
     val report = state.report
+
+    // S1 · back del sistema: vuelve al reporte cargado, no fuera de la app.
+    BackPressHandler { onClose() }
 
     Scaffold(
         topBar = {

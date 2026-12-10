@@ -1,0 +1,76 @@
+# admin-ux-overlays-and-state
+
+Objective: close five frontend UX gaps found by exploration, in the agreed order
+(back-handling → admin loading/errors → tab state retention → pull-to-refresh →
+scroll pagination). One work-unit commit per improvement.
+
+Branch: to be cut from `develop` after PR #12 (`feat/silent-refresh`) merges; work
+starts on `feat/silent-refresh` if develop is not updated. Delivery strategy: each
+task is its own Conventional Commit with tests and docs; never push or PR unless
+the user asks.
+
+Test runner: `./gradlew :shared:testDebugUnitTest`.
+
+## Specs
+
+S1. System-back navigation must not exit the app from full-screen overlays
+    (Bond wizard, PDF preview, report-activities overlay in AdminScreen). The
+    user said: "hacemos las mejoras en este orden: 1, 4,2,3,5" — improvement 1 is
+    "System-back navigation for full-screen overlays (dead-end)" (exploration
+    finding, AdminScreen.kt:24–53). Note: CreateActivitySheet.kt:102–104 records
+    that `androidx.activity.compose.BackHandler` did not compile earlier; verify
+    whether it compiles now before choosing the mechanism.
+
+S2. Admin loading/errors (improvement 4 in the user's order): Admin lists must
+    show a skeleton while loading instead of an empty hint that looks like "no
+    data", and Admin errors must surface through the shared snackbar pattern
+    (consumeSnackbar) used by Expenses/Notifications/Activities, not the inline
+    ErrorBanner with "Descartar" (AdminScreen.kt:132–152).
+
+S3. Tab state retention (improvement 2 in the user's order): switching bottom
+    tabs must not destroy and refetch the VM; scroll position, filters and open
+    detail survive a tab switch (App.kt ~380–460 DisposableEffect teardown).
+
+S4. Pull-to-refresh on Home and Activities (improvement 3 in the user's order),
+    matching the PullToRefreshBox pattern of NotificationsScreen.kt:197.
+
+S5. Pagination by scroll (improvement 5 in the user's order): LoadMoreRow tap
+    buttons in NotificationsScreen and ExpensesScreen become (or are complemented
+    by) scroll-end triggers via a single shared component.
+
+Non-goals: i18n/resources migration; attachment image rendering.
+
+## Tasks
+
+T1, S1, inline/worker — DONE (mxhj9j90-2-t3me). BackPressHandler expect/actual in
+    core.ui.components (android: BackHandler via existing activity-compose 1.9.3
+    dep, shared/build.gradle.kts:74; iOS: no-op), wired on BondWizard (shared
+    decision `adminWizardBackPopsStep` with the ‹ button), report-activities
+    overlay and PdfPreview. Commit: `fix(admin): system back returns from
+    overlays instead of exiting`.
+T2, S2, inline — Skeleton for Admin UsersTab/BondsList while loading + move
+    ErrorBanner surfacing to consumeSnackbar. Commit:
+    `fix(admin): skeletons while loading, snackbar error surfacing`.
+T3, S3, inline — Retain VMs/state across bottom-tab switches (session-level VMs
+    or saveable scroll/filter). Commit:
+    `refactor(nav): retain tab view models and scroll state across switches`.
+T4, S4, inline — PullToRefreshBox on Home and Activities. Commit:
+    `feat(home): pull-to-refresh on Home and Activities`.
+T5, S5, inline — Shared LoadMore-on-scroll component; adopt in Notifications and
+    Expenses. Commit:
+    `refactor(lists): derive load-more from scroll position in one component`.
+
+## Log
+
+L1. (verbatim) "hay algo que quedo pendiente en el front de la ultima sesion que
+hicimos?"
+L2. (verbatim) "busquemos mejoras"
+L3. (verbatim, deciding the order) "hacemos las mejoras en este orden:
+1, 4,2,3,5"
+L4. T1 evidence: worker RED (unresolved adminWizardBackPopsStep → BUILD FAILED)
+    then GREEN; parent reran `:shared:testDebugUnitTest --tests
+    "*AdminWizardBackTest*"` exit 0. Worker totals: 798 tests / 0 failures /
+    87 suites; `:androidApp:assembleDebug` exit 0. iOS actual verified by source
+    review only (no native toolchain on Linux). Risk: item 1 (iOS no-op
+    unverified by native compilation; back interception is
+    instrumentation-only).
