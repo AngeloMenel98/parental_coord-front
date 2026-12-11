@@ -64,8 +64,14 @@ T3, S3, inline/worker — DONE (mxhjw37r-4-bdzs). RetainedTabViewModels session
     retained realtime collectors, no forced refetch; thirdparty keeps re-entry
     refetch (no realtime feed); notifications overlay untouched. Commit:
     `refactor(nav): retain tab view models and scroll state across switches`.
-T4, S4, inline — PullToRefreshBox on Home and Activities. Commit:
-    `feat(home): pull-to-refresh on Home and Activities`.
+T4, S4, inline/worker — DONE. Worker left complete partial edits (kept, verified
+    this session): PullToRefreshBox on Home content and Activities rail states,
+    NotificationsScreen idiom (isRefreshing with content on screen, never back to
+    the skeleton); in-flight guard coalesces the pull into the running load
+    (loadJob?.isActive); failed refresh uses the SAME error channel and keeps the
+    content; HomeViewModel fetch extracted (fetchHomeSummary). 6 new tests.
+    Evidence: :shared:testDebugUnitTest 815 tests / 0 failures; assembleDebug
+    green. Commit: `feat(home): pull-to-refresh on Home and Activities`.
 T5, S5, inline — Shared LoadMore-on-scroll component; adopt in Notifications and
     Expenses. Commit:
     `refactor(lists): derive load-more from scroll position in one component`.
@@ -96,3 +102,15 @@ L6. T3 evidence: worker RED (unresolved RetainedTabViewModels) then GREEN (7
     restore verified by build+review only; realtimeManager key change deliberate,
     re-confirm under T5 review; unreadBadge/unreadPoller still remember(token)
     (pre-existing, follow-up outside S3).
+L7. User stopped the session after T3 ("podes parar el trabajo aca y marcar para
+    una futura sesion que es lo que falta"). T4 worker cancelled mid-run: partial
+    uncommitted edits on Home/Activities refresh are in the tree, unverified.
+    T5 untouched. Branch feat/admin-ux-overlays holds T1-T3 as commits 08419d5,
+    634627f, 645ecf9 (stacked on feat/silent-refresh, PR #12 open).
+L8. T4 resumed and closed. Worker's partial edits were read in full and kept as
+    they were complete and coherent — no rewrite needed. Fresh-forced test run
+    (results cleaned first: the first build was all UP-TO-DATE, stale results)
+    815 tests / 0 failures / 91 suites; assembleDebug green. Commit dca6da3.
+    First work-unit commit since origin/main surpassed ~400 authored lines; the
+    feature branch stacks on feat/silent-refresh, so slice sizes stay reviewable
+    per branch and delivery shape gets chosen when publishing.
