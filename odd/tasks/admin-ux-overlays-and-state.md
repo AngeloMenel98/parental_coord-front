@@ -72,8 +72,12 @@ T4, S4, inline/worker — DONE. Worker left complete partial edits (kept, verifi
     content; HomeViewModel fetch extracted (fetchHomeSummary). 6 new tests.
     Evidence: :shared:testDebugUnitTest 815 tests / 0 failures; assembleDebug
     green. Commit: `feat(home): pull-to-refresh on Home and Activities`.
-T5, S5, inline — Shared LoadMore-on-scroll component; adopt in Notifications and
-    Expenses. Commit:
+T5, S5, inline — Shared LoadMoreRow in core/ui/components (isLoadMoreRowVisible
+    + shouldAutoLoadMore pure rules + LaunchedEffect scroll-end trigger over
+    LazyListState; tap button kept as accessible fallback); Notifications and
+    Expenses adopt it (private copies deleted) passing their LazyListState.
+    Evidence: RED compile (unresolved refs) then 824 tests / 0 failures (9 new
+    rule tests); assembleDebug green. Commit:
     `refactor(lists): derive load-more from scroll position in one component`.
 
 ## Log
@@ -114,3 +118,11 @@ L8. T4 resumed and closed. Worker's partial edits were read in full and kept as
     First work-unit commit since origin/main surpassed ~400 authored lines; the
     feature branch stacks on feat/silent-refresh, so slice sizes stay reviewable
     per branch and delivery shape gets chosen when publishing.
+L9. T5 closed. RED observed (unresolved refs in the new rule test) before the
+    component existed; GREEN 824 tests / 0 failures / assembleDebug green
+    (commit 244ed24). Auto-chaining safety comes from the VM guards
+    (isLoading || isLoadingMore || !canLoadMore) and canLoadMore dedupe —
+    pre-existing. ALL FIVE TASKS DONE. Risks of T5: chained auto-load against a
+    backend lying about `total` loops (pre-existing, also reachable by repeated
+    taps); composition trigger behavior verified by tests of the pure rules +
+    build only (no UI-test infra in the repo).
