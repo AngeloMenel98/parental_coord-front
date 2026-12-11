@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.parental.shared.core.ui.components.AppTopBar
 import com.parental.shared.core.ui.components.ContentListSkeleton
 import com.parental.shared.core.ui.components.EmptyContentState
+import com.parental.shared.core.ui.components.LoadMoreRow
 import com.parental.shared.core.ui.theme.Spacing
 import com.parental.shared.core.util.formatRelativeTime
 import com.parental.shared.feature.notifications.domain.model.NotificationItem
@@ -199,10 +201,12 @@ fun NotificationsScreen(
                     onRefresh = { viewModel.refresh() },
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    val listState = rememberLazyListState()
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(Spacing.lg),
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        state = listState,
                     ) {
                         items(uiState.items, key = { it.id }) { item ->
                             NotificationRow(
@@ -227,9 +231,12 @@ fun NotificationsScreen(
 
                         if (uiState.canLoadMore) {
                             item(key = "load-more") {
+                                // S5 · fila compartida con trigger por fin de scroll;
+                                // el botón queda como fallback de tap accesible.
                                 LoadMoreRow(
                                     isLoading = uiState.isLoadingMore,
                                     onLoadMore = { viewModel.loadMore() },
+                                    listState = listState,
                                 )
                             }
                         }
@@ -358,22 +365,4 @@ private fun UnreadDot(isUnread: Boolean) {
                 },
             ),
     )
-}
-@Composable
-private fun LoadMoreRow(
-    isLoading: Boolean,
-    onLoadMore: () -> Unit,
-) {
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (isLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp))
-        } else {
-            Button(onClick = onLoadMore) {
-                Text("Cargar más")
-            }
-        }
-    }
 }
