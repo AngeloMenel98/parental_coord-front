@@ -88,6 +88,14 @@ internal val DetailUiState.openedId: String?
 
 data class ActivitiesUiState(
     val isLoading: Boolean = true,
+    /**
+     * S4 · pull-to-refresh: el idioma de NotificationsScreen (S8). Con contenido ya
+     * en pantalla, una recarga NO vuelve al skeleton — `isLoading` queda false y el
+     * spinner del `PullToRefreshBox` es éste. También lo pinta el resync del realtime:
+     * es la misma recarga de [ActividadesViewModel.loadAll], y un dato que se está
+     * re-pidiendo merece el mismo aviso.
+     */
+    val isRefreshing: Boolean = false,
     val listError: String? = null,
     val actividades: List<Actividad> = emptyList(),
     val selectedTab: ActivityTab = ActivityTab.TODOS,
@@ -321,7 +329,13 @@ private val httpClient: HttpClient by lazy { HttpClient(Platform.createHttpEngin
     }
 
     private suspend fun performLoad() {
-        _uiState.value = _uiState.value.copy(isLoading = true, listError = null)
+        // S8 (NotificationsScreen): con contenido ya cargado una recarga pinta el
+        // spinner (`isRefreshing`), no el skeleton; sin contenido baja al skeleton.
+        _uiState.value = _uiState.value.copy(
+            isLoading = _uiState.value.actividades.isEmpty(),
+            isRefreshing = _uiState.value.actividades.isNotEmpty(),
+            listError = null,
+        )
 
         coroutineScope {
             val listDeferred = async { activitiesApi.listActividades(bondId) }
@@ -405,12 +419,14 @@ private val httpClient: HttpClient by lazy { HttpClient(Platform.createHttpEngin
                     _uiState.value = _uiState.value.copy(
                         actividades = listResult.data,
                         isLoading = false,
+                        isRefreshing = false,
                     ).withDerived(derived)
                 }
                 is ApiResult.Error -> {
                     _uiState.value = _uiState.value.copy(
                         listError = listResult.message,
                         isLoading = false,
+                        isRefreshing = false,
                     ).withDerived(derived)
                 }
             }
@@ -459,6 +475,21 @@ private val httpClient: HttpClient by lazy { HttpClient(Platform.createHttpEngin
 
     /** Reintentar desde el estado de error de la lista → esqueleto + refetch. */
     fun retry() {
+        loadAll()
+    }
+
+    /**
+     * S4 · pull-to-refresh de la agenda: re-corre EXACTAMENTE el mismo camino de
+     * carga que [loadAll] (lista + categorías + vínculo + grants, derivados incluidos)
+     * — sin una segunda copia de la lógica.
+     *
+     * Guard anti-tormenta: mientras una carga está en vuelo, el pull NO dispara un
+     * segundo fetch ni rearma la recarga pendiente de [pendingReload] — el gesto se
+     * coalescea en la carga que ya corre. ([loadAll] solo, en cambio, rearma UNA
+     * recarga trailing-edge para las señales del realtime: ese es su contrato W3.)
+     */
+    fun refresh() {
+        if (loadJob?.isActive == true) return
         loadAll()
     }
 
