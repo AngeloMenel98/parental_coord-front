@@ -26,8 +26,17 @@ import kotlinx.coroutines.launch
 data class AdminUiState(
     val isLoading: Boolean = true,
     val error: String? = null,
+    /**
+     * T2 · S2 — cola de errores de fondo (como en Expenses/Notifications/Activities):
+     * un mensaje del backend entra acá y la pantalla lo muestra por el snackbar host
+     * del Scaffold, con `consumeSnackbar()` para desocuparlo. `error` queda para los
+     * mensajes inline que ya tienen dónde verse (wizard y diálogo de alta).
+     */
+    val snackbarMessage: String? = null,
     val users: List<AdminUser> = emptyList(),
     val bonds: List<AdminBond> = emptyList(),
+    /** T2 · S2 — carga de la lista de vínculos, para el skeleton de la pestaña. */
+    val isLoadingBonds: Boolean = true,
     val selectedTab: Int = 0, // 0 = Users, 1 = Bonds
     // Form state for creating user
     val newUserEmail: String = "",
@@ -105,9 +114,9 @@ data class AdminUiState(
 class AdminViewModel(
     private val adminApi: AdminApi,
     private val token: String,
+    // Inyectable para tests (runTest/backgroundScope); en producción queda el default.
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
     private val _uiState = MutableStateFlow(AdminUiState())
     val uiState: StateFlow<AdminUiState> = _uiState.asStateFlow()
 
@@ -139,7 +148,7 @@ class AdminViewModel(
                     isLoadingHealth = false,
                 )
                 is ApiResult.Error -> _uiState.value.copy(
-                    error = result.message,
+                    snackbarMessage = result.message,
                     isLoadingHealth = false,
                 )
             }
@@ -372,7 +381,7 @@ class AdminViewModel(
                     isLoadingTrend = false,
                 )
                 is ApiResult.Error -> _uiState.value.copy(
-                    error = result.message,
+                    snackbarMessage = result.message,
                     isLoadingTrend = false,
                 )
             }
@@ -415,7 +424,7 @@ class AdminViewModel(
                 is ApiResult.Error -> {
                     _uiState.update {
                         it.copy(
-                            error = result.message,
+                            snackbarMessage = result.message,
                             isLoading = false,
                         )
                     }
@@ -495,12 +504,13 @@ class AdminViewModel(
 
     private fun loadBonds() {
         scope.launch {
+            _uiState.update { it.copy(isLoadingBonds = true) }
             when (val result = adminApi.listBonds()) {
                 is ApiResult.Success -> {
-                    _uiState.update { it.copy(bonds = result.data) }
+                    _uiState.update { it.copy(bonds = result.data, isLoadingBonds = false) }
                 }
                 is ApiResult.Error -> {
-                    _uiState.update { it.copy(error = result.message) }
+                    _uiState.update { it.copy(snackbarMessage = result.message, isLoadingBonds = false) }
                 }
             }
         }
@@ -526,7 +536,7 @@ class AdminViewModel(
                     _uiState.update { it.copy(bondChildren = result.data) }
                 }
                 is ApiResult.Error -> {
-                    _uiState.update { it.copy(error = result.message) }
+                    _uiState.update { it.copy(snackbarMessage = result.message) }
                 }
             }
         }
@@ -549,7 +559,9 @@ class AdminViewModel(
         if (s.isCreatingChild) return
         val bondId = s.selectedBondId ?: return
         if (s.newChildFirstName.isBlank() || s.newChildLastName.isBlank()) {
-            _uiState.update { it.copy(error = "Child name is required") }
+            // T2 · S2 — el diálogo no muestra `error`; este mensaje era visible sólo por
+            // el banner que se retira, así que pasa por la cola del snackbar.
+            _uiState.update { it.copy(snackbarMessage = "Child name is required") }
             return
         }
 
@@ -573,7 +585,7 @@ class AdminViewModel(
                 is ApiResult.Error -> {
                     _uiState.update {
                         it.copy(
-                            error = result.message,
+                            snackbarMessage = result.message,
                             isCreatingChild = false,
                         )
                     }
@@ -606,7 +618,7 @@ class AdminViewModel(
                 }
                 is ApiResult.Error -> {
                     _uiState.value = _uiState.value.copy(
-                        error = result.message,
+                        snackbarMessage = result.message,
                         usersInFlight = _uiState.value.usersInFlight - user.id,
                     )
                 }
@@ -632,7 +644,7 @@ class AdminViewModel(
                 }
                 is ApiResult.Error -> {
                     _uiState.value = _uiState.value.copy(
-                        error = result.message,
+                        snackbarMessage = result.message,
                         bondsInFlight = _uiState.value.bondsInFlight - bond.id,
                     )
                 }
@@ -679,7 +691,8 @@ class AdminViewModel(
         val s = _uiState.value
         val childId = s.editingChildId ?: return
         if (s.editChildFirstName.isBlank() || s.editChildLastName.isBlank()) {
-            _uiState.value = s.copy(error = "Child name is required")
+            // T2 · S2 — idem `addChild`: visible sólo por snackbar.
+            _uiState.value = s.copy(snackbarMessage = "Child name is required")
             return
         }
 
@@ -707,7 +720,7 @@ class AdminViewModel(
                 }
                 is ApiResult.Error -> {
                     _uiState.value = _uiState.value.copy(
-                        error = result.message,
+                        snackbarMessage = result.message,
                         isSavingChild = false,
                     )
                 }
@@ -747,7 +760,7 @@ class AdminViewModel(
                 }
                 is ApiResult.Error -> {
                     _uiState.value = _uiState.value.copy(
-                        error = result.message,
+                        snackbarMessage = result.message,
                         isDeletingChild = false,
                     )
                 }
@@ -874,7 +887,7 @@ class AdminViewModel(
                     _uiState.value = _uiState.value.copy(report = result.data, isLoadingReport = false)
                 }
                 is ApiResult.Error -> {
-                    _uiState.value = _uiState.value.copy(error = result.message, isLoadingReport = false)
+                    _uiState.value = _uiState.value.copy(snackbarMessage = result.message, isLoadingReport = false)
                 }
             }
         }
@@ -900,7 +913,7 @@ class AdminViewModel(
             when (val created = adminApi.requestReportPdf(bondId, s.reportDateFrom, s.reportDateTo)) {
                 is ApiResult.Error -> {
                     _uiState.value = _uiState.value.copy(
-                        error = created.message,
+                        snackbarMessage = created.message,
                         isRequestingReport = false,
                     )
                 }
@@ -915,7 +928,7 @@ class AdminViewModel(
                             is ApiResult.Success -> latest = polled.data
                             is ApiResult.Error -> {
                                 _uiState.value = _uiState.value.copy(
-                                    error = polled.message,
+                                    snackbarMessage = polled.message,
                                     isRequestingReport = false,
                                 )
                                 return@launch
@@ -934,6 +947,11 @@ class AdminViewModel(
 
     fun clearError() {
         _uiState.update { it.copy(error = null) }
+    }
+
+    /** T2 · S2 — la pantalla desocupa la cola después de mostrar el mensaje. */
+    fun consumeSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
     }
 }
 

@@ -16,6 +16,12 @@ import kotlinx.coroutines.launch
 
 data class HomeUiState(
     val isLoading: Boolean = true,
+    /**
+     * S4 · pull-to-refresh: es el estado que consume `PullToRefreshBox` — el idioma
+     * de NotificationsScreen (S8). Con contenido ya cargado, un refresco NO vuelve
+     * al skeleton: `isLoading` queda false y el spinner del pull es éste.
+     */
+    val isRefreshing: Boolean = false,
     val error: String? = null,
     val summary: HomeSummary? = null,
     val userName: String = "",
@@ -39,39 +45,67 @@ class HomeViewModel(
     fun loadHomeData() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
-
-            homeApi.getHomeSummary(currentUserId = sessionManager.userId)
-                .onSuccess { summary ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            summary = summary,
-                            // El compliance viaja DENTRO del summary (main): si el vínculo
-                            // existe pero el cumplimiento no vino, es un fallo parcial y la
-                            // tarjeta de cumplimiento muestra su propio error.
-                            complianceError = if (summary.bondId != null && summary.compliance == null) {
-                                "No se pudo cargar el cumplimiento"
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                }
-                .onFailure { error ->
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            // El error es el RuntimeException del onFailure (HTTP <code>:
-                            // <mensaje>); su message ya es apto para el usuario.
-                            error = error.message?.ifBlank { null } ?: "No se pudo cargar el resumen",
-                        )
-                    }
-                }
+            _uiState.update { it.copy(isLoading = true, isRefreshing = false, error = null) }
+            fetchHomeSummary()
         }
     }
 
+    /**
+     * S4 · pull-to-refresh, el mismo idioma de `NotificationsScreen`: re-pide EXACTAMENTE
+     * el summary que carga [loadHomeData] (`GET` de resumen único; compliance viaja dentro).
+     *
+     * Guard anti-tormenta: mientras una carga está en vuelo, el pull NO dispara un segundo
+     * fetch ni rearma recargas — el gesto se coalescea en la carga que ya corre.
+     *
+     * Con contenido ya en pantalla (idS8) el refresco no baja al skeleton: `isLoading`
+     * queda false y el spinner es `isRefreshing`. Un fallo conserva lo cargado y va al
+     * MISMO canal de error (`HomeUiState.error`) que la carga inicial.
+     */
     fun refresh() {
-        loadHomeData()
+        if (loadJob?.isActive == true) return
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = it.summary == null,
+                    isRefreshing = it.summary != null,
+                    error = null,
+                )
+            }
+            fetchHomeSummary()
+        }
+    }
+
+    /** El fetch compartido por [loadHomeData] y [refresh]: una sola copia de la regla. */
+    private suspend fun fetchHomeSummary() {
+        homeApi.getHomeSummary(currentUserId = sessionManager.userId)
+            .onSuccess { summary ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        summary = summary,
+                        // El compliance viaja DENTRO del summary (main): si el vínculo
+                        // existe pero el cumplimiento no vino, es un fallo parcial y la
+                        // tarjeta de cumplimiento muestra su propio error.
+                        complianceError = if (summary.bondId != null && summary.compliance == null) {
+                            "No se pudo cargar el cumplimiento"
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+            .onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        // El error es el RuntimeException del onFailure (HTTP <code>:
+                        // <mensaje>); su message ya es apto para el usuario.
+                        error = error.message?.ifBlank { null } ?: "No se pudo cargar el resumen",
+                    )
+                }
+            }
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
@@ -47,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,6 +60,7 @@ import com.parental.shared.core.ui.components.AppTopBar
 import com.parental.shared.core.ui.components.BottomNavBar
 import com.parental.shared.core.ui.components.ContentListSkeleton
 import com.parental.shared.core.ui.components.EmptyContentState
+import com.parental.shared.core.ui.components.LoadMoreRow
 import com.parental.shared.core.ui.theme.Spacing
 import com.parental.shared.core.ui.components.CategoryResolver
 import com.parental.shared.core.ui.theme.StatusTokens
@@ -208,12 +211,17 @@ private fun ExpensesContent(
         })
     }
     // Sólo una fila deslizada a la vez: abrir una cierra la anterior.
-    var openExpenseId by remember { mutableStateOf<String?>(null) }
+    // S3 · saveable: el riel abierto sobrevive al cambio de tab (el provider
+    // de App.kt lo guarda y lo restaura al volver).
+    var openExpenseId by rememberSaveable { mutableStateOf<String?>(null) }
+    // S5 · el estado del scroll lo necesita el trigger del LoadMoreRow compartido.
+    val listState = rememberLazyListState()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(Spacing.lg),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+        state = listState,
     ) {
         if (summary != null) {
             item(key = "balance") {
@@ -253,9 +261,12 @@ private fun ExpensesContent(
 
             if (uiState.canLoadMore) {
                 item(key = "load-more") {
+                    // S5 · fila compartida con trigger por fin de scroll;
+                    // el botón queda como fallback de tap accesible.
                     LoadMoreRow(
                         isLoading = uiState.isLoadingMore,
                         onLoadMore = onLoadMore,
+                        listState = listState,
                     )
                 }
             }
@@ -427,25 +438,6 @@ private fun StatusFilterRow(
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LoadMoreRow(
-    isLoading: Boolean,
-    onLoadMore: () -> Unit,
-) {
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (isLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp))
-        } else {
-            TextButton(onClick = onLoadMore) {
-                Text("Cargar más")
             }
         }
     }

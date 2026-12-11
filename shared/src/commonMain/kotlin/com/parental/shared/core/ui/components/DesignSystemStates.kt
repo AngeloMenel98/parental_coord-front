@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,11 +33,17 @@ fun ContentListSkeleton(
     contentDescription: String,
     itemCount: Int = 4,
     modifier: Modifier = Modifier,
+    /**
+     * T2 · S2 — separación exterior del bloque. El default conserva el estado
+     * pantalla completa de Expenses/Notifications/Activities; Admin lo monta dentro
+     * de su propio LazyColumn y le pasa `PaddingValues(0.dp)`.
+     */
+    outerPadding: PaddingValues = PaddingValues(Spacing.lg),
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(Spacing.lg)
+            .padding(outerPadding)
             .clearAndSetSemantics { this.contentDescription = contentDescription },
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
@@ -104,8 +111,9 @@ fun EmptyContentState(
     }
 }
 
+/** T2 · S2 — pública para que las tarjetas de salud de Admin reusen el mismo sistema. */
 @Composable
-private fun SkeletonBar(widthFraction: Float, height: androidx.compose.ui.unit.Dp) {
+fun SkeletonBar(widthFraction: Float, height: androidx.compose.ui.unit.Dp) {
     Box(
         modifier = Modifier
             .fillMaxWidth(widthFraction)

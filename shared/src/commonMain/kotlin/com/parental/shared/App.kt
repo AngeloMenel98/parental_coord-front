@@ -13,6 +13,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +96,77 @@ private class SessionViewModelStoreOwner : ViewModel(), ViewModelStoreOwner {
     fun reset() = viewModelStore.clear()
 
     override fun onCleared() = viewModelStore.clear()
+}
+
+/**
+ * S3 · Dueño de los ViewModels de las PESTAÑAS del Home (activities, expenses,
+ * thirdparty). Vive a nivel de la rama Home —no de cada rama de tab— para que un
+ * cambio de pestaña NO destruya ni vuelva a fetchar: el usuario vuelve y encuentra
+ * el scroll, los filtros y el detalle abierta tal como los dejó.
+ *
+ * Reglas (testeadas en `RetainedTabViewModelsTest`):
+ *
+ * 1. Misma identidad (bondId, currentUserId) ⇒ la MISMA instancia; el VM se crea
+ *    LA PRIMERA VEZ que su pestaña se muestra (ningún refetch fantasma de pestañas
+ *    nunca visitadas) y se retiene después.
+ * 2. Cambio de identidad ⇒ TODOS los VM de la identidad anterior se destruyen
+ *    (exactamente un destroy() por VM) y ninguno se reutiliza: `bondId` y
+ *    `currentUserId` pueden cambiar a mitad de sesión (backfill, re-derivación) y
+ *    los constructores los capturan.
+ * 3. Fin de sesión ([destroyAll]) ⇒ los tres destruidos y limpiados.
+ *
+ * ⚠ NO keyeado por token a propósito: el refresh silencioso (T5) rota el access
+ * token en vivo, y recrear los VM por eso tiraría el estado que S3 quiere
+ * conservar. El token del request lo refirma `SessionAuth` desde
+ * `tokenProvider` en cada envío, así que el que capture el factory sólo alimenta
+ * el primer envío y un token viejo se rescata con el refresh silencioso.
+ *
+ * La salida de la rama Home (logout, cambio de rol, sesión vencida) destruye por
+ * el `DisposableEffect` de `AppContent`; el cambio de identidad destruye aquí.
+ */
+internal class RetainedTabViewModels(
+    private val createActivities: (bondId: String, currentUserId: String, token: String) -> ActividadesViewModel,
+    private val createExpenses: (bondId: String, token: String) -> ExpensesViewModel,
+    private val createThirdParties: (bondId: String, token: String) -> ThirdPartiesViewModel,
+) {
+    /** Identidad para la que se retienen los VM actuales; `null` = todavía no hay ninguno. */
+    private var identity: Pair<String?, String?>? = null
+
+    private var activities: ActividadesViewModel? = null
+    private var expenses: ExpensesViewModel? = null
+    private var thirdParties: ThirdPartiesViewModel? = null
+
+    fun activities(bondId: String, currentUserId: String?, token: String): ActividadesViewModel {
+        switchTo(bondId, currentUserId)
+        return activities ?: createActivities(bondId, currentUserId ?: "", token).also { activities = it }
+    }
+
+    fun expenses(bondId: String, currentUserId: String?, token: String): ExpensesViewModel {
+        switchTo(bondId, currentUserId)
+        return expenses ?: createExpenses(bondId, token).also { expenses = it }
+    }
+
+    fun thirdParties(bondId: String, currentUserId: String?, token: String): ThirdPartiesViewModel {
+        switchTo(bondId, currentUserId)
+        return thirdParties ?: createThirdParties(bondId, token).also { thirdParties = it }
+    }
+
+    private fun switchTo(bondId: String?, currentUserId: String?) {
+        val next = bondId to currentUserId
+        if (identity != null && identity != next) destroyAll()
+        identity = next
+    }
+
+    /** Destruye TODOS los VM retenidos, cada uno UNA sola vez, y borra las referencias. */
+    fun destroyAll() {
+        activities?.destroy()
+        activities = null
+        expenses?.destroy()
+        expenses = null
+        thirdParties?.destroy()
+        thirdParties = null
+        identity = null
+    }
 }
 
 @Composable
@@ -321,10 +393,14 @@ private fun AppContent(
             // `notification.created` mientras el usuario está en Home, y la pestaña se
             // desmonta al navegar. Sin vínculo no hay frames posibles (el handshake
             // cerraría 4403 en bucle de reconexión), así que sólo corre con bondId.
+            // Keyeado por httpClient a propósito: el token va en `tokenProvider`, que
+            // relee la sesión en cada handshake, así que recrearlo con el token (T5
+            // rota el access en vivo) sólo huérfanara el manager que los VM
+            // retenidos de S3 guardan como dependencia.
             val bondId = sessionManager.bondId
             val currentUserId = sessionManager.userId
             val httpClient = koinInject<HttpClient>()
-            val realtimeManager = remember(token, httpClient) {
+            val realtimeManager = remember(httpClient) {
                 RealtimeConnectionManager(
                     http = httpClient,
                     url = Platform.wsUrl,
@@ -338,6 +414,67 @@ private fun AppContent(
                 if (bondId != null) realtimeManager.start() else realtimeManager.stop()
                 onDispose { realtimeManager.stop() }
             }
+
+            // ── S3 · Retención de pestañas ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+            // APIs de las tres pestañas: singletons de Koin, iguales durante toda la
+            // sesión. Se resuelven acá porque las factories del holder son
+            // @DisallowComposableCalls y no pueden llamar a `koinInject`.
+            val activitiesApi = koinInject<ActivitiesApi>()
+            val activitiesCategoriesApi = koinInject<CategoriesApi>()
+            val activitiesBondsApi = koinInject<BondsApi>()
+            val activitiesThirdPartiesApi = koinInject<ThirdPartiesApi>()
+            val expensesApi = koinInject<ExpensesApi>()
+            val expensesCategoriesApi = koinInject<CategoriesApi>()
+            val thirdPartiesApi = koinInject<ThirdPartiesApi>()
+
+            // El holder vive MIENTRAS VIVA la rama Home (a través de cambios de tab,
+            // rotaciones y backfills): las reglas de identidad y destrucción son de
+            // `RetainedTabViewModels`. Las factories capturan realtimeManager —estable
+            // mientras viva Home— y reciben bondId/user/token frescos en cada creación.
+            val tabViewModels = remember {
+                RetainedTabViewModels(
+                    createActivities = { bond, userId, t ->
+                        ActividadesViewModel(
+                            activitiesApi = activitiesApi,
+                            categoriesApi = activitiesCategoriesApi,
+                            bondsApi = activitiesBondsApi,
+                            token = t,
+                            bondId = bond,
+                            currentUserId = userId,
+                            realtime = realtimeManager,
+                            thirdPartiesApi = activitiesThirdPartiesApi,
+                        )
+                    },
+                    createExpenses = { bond, t ->
+                        ExpensesViewModel(
+                            api = expensesApi,
+                            token = t,
+                            bondId = bond,
+                            categoriesApi = expensesCategoriesApi,
+                            realtime = realtimeManager,
+                        )
+                    },
+                    createThirdParties = { bond, t ->
+                        ThirdPartiesViewModel(
+                            api = thirdPartiesApi,
+                            token = t,
+                            bondId = bond,
+                        )
+                    },
+                )
+            }
+            // Exactamente UN destroy() por VM: el efecto corre el dispose con el holder
+            // que estaba vivo —la salida de Home (logout, cambio de rol, sesión vencida,
+            // token==null) destruye los VM de ESA composición—. Un cambio de identidad
+            // (backfill, re-derivación) destruye DENTRO del holder, en el primer
+            // acquire con la identidad nueva; ocultar una pestaña NO destruye nada.
+            DisposableEffect(tabViewModels) {
+                onDispose { tabViewModels.destroyAll() }
+            }
+            // S3 · Los rememberSaveable de cada pestaña (scroll del riel, día marcado,
+            // fila deslizada) sobreviven al cambio de tab: sin el provider, un branch
+            // que sale de composición tira su estado aunque la rama vuelva después.
+            val tabStateHolder = rememberSaveableStateHolder()
 
             // Notificaciones (slice 4): el contador vive acá porque lo leen DOS
             // superficies (la campana de Home y la lista) y lo escriben TRES
@@ -408,34 +545,20 @@ private fun AppContent(
             } else if (bottomRoute == "activities") {
                 when {
                     bondId == null -> SinVinculoScreen(onGoHome = { bottomRoute = "home" })
-                    else -> {
-                        val activitiesApi = koinInject<ActivitiesApi>()
-                        val categoriesApi = koinInject<CategoriesApi>()
-                        val bondsApi = koinInject<BondsApi>()
-                        val thirdPartiesApi = koinInject<ThirdPartiesApi>()
+                    else -> tabStateHolder.SaveableStateProvider("activities") {
+                        // S3: el VM se crea la primera vez que la pestaña se muestra y se
+                        // retiene después — cambiar de tab no lo destruye ni lo refetcha.
+                        // La identidad (bondId/currentUserId, token fresco en cada creación)
+                        // la administra `RetainedTabViewModels`; su destroy() corre al salir
+                        // de Home o al cambiar la identidad, no al ocultar el tab.
                         // userId: login lo provee; sesiones legacy → backfill vía /auth/me.
-                        // keyed on userId para que el VM se reconstruya si el backfill llega tarde.
-                        val activitiesViewModel = remember(currentUserId) {
-                            ActividadesViewModel(
-                                activitiesApi = activitiesApi,
-                                categoriesApi = categoriesApi,
-                                bondsApi = bondsApi,
-                                token = token,
-                                bondId = bondId,
-                                currentUserId = currentUserId ?: "",
-                                realtime = realtimeManager,
-                                thirdPartiesApi = thirdPartiesApi,
-                            )
-                        }
-                        // W2: keyed en currentUserId — al cambiar el userId (backfill tardío)
-                        // o salir de la pantalla, el dispose corre contra el VM DE ESA
-                        // composición ⇒ cada VM recibe exactamente UN destroy().
-                        // S1: un único efecto (antes eran dos ⇒ destroy() dos veces).
                         // N4 (slice 5): el manager ya NO se detiene acá — su dueño es la
                         // pantalla Home, que sigue viva mientras el usuario navega.
-                        DisposableEffect(currentUserId) {
-                            onDispose { activitiesViewModel.destroy() }
-                        }
+                        val activitiesViewModel = tabViewModels.activities(
+                            bondId = bondId,
+                            currentUserId = currentUserId,
+                            token = token,
+                        )
                         ActividadesScreen(
                             viewModel = activitiesViewModel,
                             onNavigateBottom = onNavigateBottom,
@@ -456,21 +579,13 @@ private fun AppContent(
             } else if (bottomRoute == "expenses") {
                 when {
                     bondId == null -> SinVinculoScreen(onGoHome = { bottomRoute = "home" })
-                    else -> {
-                        val expensesApi = koinInject<ExpensesApi>()
-                        val expensesCategoriesApi = koinInject<CategoriesApi>()
-                        val expensesViewModel = remember(currentUserId) {
-                            ExpensesViewModel(
-                                api = expensesApi,
-                                token = token,
-                                bondId = bondId,
-                                categoriesApi = expensesCategoriesApi,
-                                realtime = realtimeManager,
-                            )
-                        }
-                        DisposableEffect(currentUserId) {
-                            onDispose { expensesViewModel.destroy() }
-                        }
+                    else -> tabStateHolder.SaveableStateProvider("expenses") {
+                        // S3: retención — ver el comentario de la pestaña activities.
+                        val expensesViewModel = tabViewModels.expenses(
+                            bondId = bondId,
+                            currentUserId = currentUserId,
+                            token = token,
+                        )
                         ExpensesScreen(
                             viewModel = expensesViewModel,
                             currentUserId = currentUserId,
@@ -490,18 +605,17 @@ private fun AppContent(
                         onGoHome = { bottomRoute = "home" },
                         selectedRoute = "thirdparty",
                     )
-                    else -> {
-                        val thirdPartiesApi = koinInject<ThirdPartiesApi>()
-                        val thirdPartiesViewModel = remember(currentUserId, bondId, thirdPartiesApi) {
-                            ThirdPartiesViewModel(
-                                api = thirdPartiesApi,
-                                token = token,
-                                bondId = bondId,
-                            )
-                        }
-                        DisposableEffect(thirdPartiesViewModel) {
-                            onDispose { thirdPartiesViewModel.destroy() }
-                        }
+                    else -> tabStateHolder.SaveableStateProvider("thirdparty") {
+                        // S3: retención — ver el comentario de la pestaña activities.
+                        val thirdPartiesViewModel = tabViewModels.thirdParties(
+                            bondId = bondId,
+                            currentUserId = currentUserId,
+                            token = token,
+                        )
+                        // Comportamiento conservado: reentrar a la pestaña re-pide la lista
+                        // (la única vía de frescura que tiene esta consola: el realtime NO
+                        // la alimenta). Si el refetch por reentrada molesta, es un
+                        // follow-up, no parte de S3.
                         LaunchedEffect(thirdPartiesViewModel) {
                             thirdPartiesViewModel.load()
                         }

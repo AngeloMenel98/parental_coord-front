@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -270,7 +271,9 @@ private fun ThirdPartiesContent(
 ) {
     // Una sola tarjeta abierta a la vez (mismo criterio que la lista de gastos): dos rails
     // abiertos dejarían dos juegos de acciones compitiendo por el mismo lugar.
-    var openId by remember { mutableStateOf<String?>(null) }
+    // S3 · saveable: el riel abierto sobrevive al cambio de tab (el provider
+    // de App.kt lo guarda y lo restaura al volver).
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),

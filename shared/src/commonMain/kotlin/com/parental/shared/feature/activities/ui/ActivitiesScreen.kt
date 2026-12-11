@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -214,6 +215,8 @@ fun ActividadesScreen(
             onConfirmActividad = viewModel::confirmAssignment,
             onSelectActividad = { id -> originId = id; viewModel.selectActividad(id) },
             onRetryList = viewModel::retry,
+            // S4 · pull-to-refresh de la agenda: el gesto re-corre la MISMA carga que `retry`.
+            onRefreshList = viewModel::refresh,
             snackbarHostState = snackbarHostState,
             onNavigateBottom = onNavigateBottom,
             unreadCount = unreadCount,
@@ -321,6 +324,8 @@ private fun ActividadesListScreen(
     onConfirmActividad: (String) -> Unit,
     onSelectActividad: (String) -> Unit,
     onRetryList: () -> Unit,
+    /** S4 · pull-to-refresh: `ActividadesViewModel.refresh`. */
+    onRefreshList: () -> Unit,
     snackbarHostState: SnackbarHostState,
     onNavigateBottom: (String) -> Unit,
     unreadCount: Int,
@@ -627,6 +632,15 @@ private fun ActividadesListScreen(
             // tapan el final del riel. La `Column` no scrollea —lo que scrollea es el riel—, así
             // que el pill queda siempre alcanzable sin taparlo todo.
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                // S4 · pull-to-refresh (idioma de NotificationsScreen): el `PullToRefreshBox`
+                // envuelve TODOS los estados del riel — el guard de `refresh()` hace que un
+                // pull durante la carga en vuelo sea un no-op, y el skeleton sigue cubierto
+                // por el guard `isLoading && isEmpty` de la rama 1.
+                PullToRefreshBox(
+                    isRefreshing = uiState.isRefreshing,
+                    onRefresh = onRefreshList,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
                 // T7 (S11) · LOS TRES ESTADOS SE EXCLUYEN. Una sola `when` con cuatro ramas
                 // —carga, error, vacío, contenido— y ningún estado montado como HERMANO del
                 // riel: si el esqueleto o el vacío se compusieran junto al riel, el usuario
@@ -721,6 +735,7 @@ private fun ActividadesListScreen(
                             }
                         }
                     }
+                }
                 }
             }
             // T10 (S6) · El pill "Hoy" cierra la columna, abajo a la IZQUIERDA y espejado respecto

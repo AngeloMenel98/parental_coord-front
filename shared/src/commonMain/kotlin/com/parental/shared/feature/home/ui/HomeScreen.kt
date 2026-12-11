@@ -34,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -155,21 +156,30 @@ fun HomeScreen(
             contentAlignment = Alignment.TopCenter,
         ) {
             when {
-                uiState.isLoading -> HomeLoadingState()
-                error != null -> HomeErrorState(
+                // S4 · Guard del pull (idioma de NotificationsScreen): el skeleton y el
+                // error de pantalla completa sólo cubren la PRIMERA carga (sin datos).
+                // Con contenido ya cargado, un refresh no tape lo que se ve.
+                uiState.isLoading && summary == null -> HomeLoadingState()
+                error != null && summary == null -> HomeErrorState(
                     message = error,
                     onRetry = { viewModel.loadHomeData() },
                 )
                 summary == null -> HomeUnavailableState(
                     onRetry = { viewModel.loadHomeData() },
                 )
-                else -> HomeContent(
-                    summary = summary,
-                    userName = uiState.userName,
-                    onOpenActivities = { onNavigateBottom("activities") },
-                    onOpenExpenses = { onNavigateBottom("expenses") },
-                    onRetryCompliance = { viewModel.loadHomeData() },
-                )
+                else -> PullToRefreshBox(
+                    isRefreshing = uiState.isRefreshing,
+                    onRefresh = { viewModel.refresh() },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    HomeContent(
+                        summary = summary,
+                        userName = uiState.userName,
+                        onOpenActivities = { onNavigateBottom("activities") },
+                        onOpenExpenses = { onNavigateBottom("expenses") },
+                        onRetryCompliance = { viewModel.loadHomeData() },
+                    )
+                }
             }
         }
     }
