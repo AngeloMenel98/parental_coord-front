@@ -12,6 +12,12 @@ import kotlinx.coroutines.flow.update
 /** Snapshot inmutable de la sesión. La UI la observa vía [SessionManager.state]. */
 data class SessionState(
     val token: String? = null,
+    /**
+     * T5 · refresh token de la sesión (rotativo, 14d). Viaja y persiste igual que
+     * el access: solo SessionAuth lo usa para el refresh silencioso, y el logout
+     * lo borra. No se expone a la UI.
+     */
+    val refreshToken: String? = null,
     val userName: String? = null,
     val role: String? = null,
     val bondId: String? = null,
@@ -60,6 +66,7 @@ class SessionManager {
 
     // Lecturas puntuales para código no-UI (VMs, plugin HTTP). La UI debe observar [state].
     val token: String? get() = _state.value.token
+    val refreshToken: String? get() = _state.value.refreshToken
     val userName: String? get() = _state.value.userName
     val role: String? get() = _state.value.role
     val bondId: String? get() = _state.value.bondId
@@ -98,6 +105,9 @@ class SessionManager {
         // Persist to storage (los null se borran para no dejar datos de una sesión anterior)
         Platform.saveSecureString(KEY_TOKEN, token)
         Platform.saveString(KEY_USER_NAME, userName)
+        // refreshToken se setea después con [updateRefreshToken] (la respuesta de
+        // login lo entrega junto al token); acá se limpia el de la sesión previa.
+        Platform.removeSecureString(KEY_REFRESH_TOKEN)
         persistOrRemove(KEY_ROLE, role)
         persistOrRemove(KEY_BOND_ID, bondId)
         persistOrRemove(KEY_USER_ID, userId)
@@ -125,7 +135,17 @@ class SessionManager {
      */
     fun updateToken(newToken: String) {
         _state.update { it.copy(token = newToken) }
-        Platform.saveString(KEY_TOKEN, newToken)
+        Platform.saveSecureString(KEY_TOKEN, newToken)
+    }
+
+    /** T5: persiste el refresh (rotativo) de la sesión. */
+    fun updateRefreshToken(newRefreshToken: String?) {
+        _state.update { it.copy(refreshToken = newRefreshToken) }
+        if (newRefreshToken != null) {
+            Platform.saveSecureString(KEY_REFRESH_TOKEN, newRefreshToken)
+        } else {
+            Platform.removeSecureString(KEY_REFRESH_TOKEN)
+        }
     }
 
     /** Fija (o apaga) el bloqueo de cambio de contraseña; vive también en storage. */
@@ -159,6 +179,7 @@ class SessionManager {
         // Clear from storage
         Platform.removeSecureString(KEY_TOKEN)
         Platform.remove(KEY_TOKEN) // token en claro de versiones anteriores, si quedó alguno
+        Platform.removeSecureString(KEY_REFRESH_TOKEN)
         Platform.remove(KEY_USER_NAME)
         Platform.remove(KEY_ROLE)
         Platform.remove(KEY_BOND_ID)
@@ -175,6 +196,10 @@ class SessionManager {
         val savedToken = Platform.loadSecureString(KEY_TOKEN) ?: migrateLegacyToken() ?: return false
         _state.value = SessionState(
             token = savedToken,
+            // S6/T5: el back anterior a refresh-token no lo emitía; una sesión
+            // restaurada sin él simplemente no podrá hacer refresh silencioso
+            // (caerá al logout de siempre al vencer el access) hasta el próximo login.
+            refreshToken = Platform.loadSecureString(KEY_REFRESH_TOKEN),
             userName = Platform.loadString(KEY_USER_NAME).orEmpty(),
             role = Platform.loadString(KEY_ROLE),
             bondId = Platform.loadString(KEY_BOND_ID),
@@ -205,5 +230,6 @@ class SessionManager {
         private const val KEY_USER_ID = "session_user_id"
         private const val KEY_BOND_ROLE = "session_bond_role"
         private const val KEY_MUST_CHANGE_PASSWORD = "session_must_change_password"
+        private const val KEY_REFRESH_TOKEN = "session_refresh_token"
     }
 }
